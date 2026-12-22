@@ -11,6 +11,8 @@ An interactive study of how reward type, entropy coefficient and KL penalty chan
 | `index.html`, `engine.js`, `app.js` | The lab page. `engine.js` trains a small network in the browser (warm-up, then GRPO, mean-baseline or REINFORCE). `app.js` draws the charts, the policy map and the network inspector. |
 | `train/grpo_compositional.py` | The same experiment in PyTorch with a small Transformer policy. It writes `runs.json`. |
 | `runs.json` | Results from the PyTorch runs (5 seeds per setting). The page loads this file when it opens and overlays the runs on the charts. |
+| `train/trl_grpo_entropy.ipynb` | Colab notebook that repeats the study on a real language model (Qwen2.5-0.5B-Instruct) with Hugging Face Transformers and TRL. |
+| `train/trl_results.json` | Raw results from that notebook (3 seeds per setting). |
 
 ## The task
 
@@ -52,10 +54,24 @@ python train/grpo_compositional.py --name "Label-free" --reward majority --seeds
 
 This runs on a CPU in a couple of minutes, including on the free tier of Google Colab. Run `python train/grpo_compositional.py --help` to see every option.
 
+## Extension: the same question on a real language model (Hugging Face TRL)
+
+`train/trl_grpo_entropy.ipynb` repeats the experiment on Qwen2.5-0.5B-Instruct, using Hugging Face Transformers and TRL's `GRPOTrainer`. Each prompt gives two small arithmetic expressions, and the model must work them out and finish with `Answer: A B`. Some `(a, b)` pairs are held out and never used in training. The run used 3 seeds, 20 steps and a learning rate of 2e-6 on a Colab T4 GPU. Raw results are in `train/trl_results.json`.
+
+| Setting | Held-out accuracy (before → after) | pass@4 after | Entropy per token after |
+|---|---|---|---|
+| Plain GRPO (entropy coefficient 0.0) | 0.06 → 0.99 | 1.00 | 0.11 |
+| Entropy bonus 0.05 | 0.06 → 0.57 | 0.87 | 0.98 |
+
+- Plain GRPO learned the task in about 16 steps. Most of the starting error was output format. Entropy fell from about 0.42 to 0.11 per token, and to 0.01 in one seed.
+- An entropy coefficient of 0.05 was too large here. In 2 of 3 seeds entropy rose above 1.2 and accuracy fell to 0.62 and 0.20. The third seed (0.90) behaved more like plain GRPO.
+- Unlike the small lab model, the bonus did not help. TRL's coefficient is on a different scale (mean per-token entropy of a language model), so the values are not comparable across the two setups. The result shows that the coefficient has to be tuned.
+
 ## Limitations
 
 - This is a small toy task with a single-step policy. Held-out prompts share their two skills with the training prompts, so the experiment measures compositional generalization, not transfer to a new domain.
 - Five seeds is a small sample, and the seed-to-seed spread is large (the warm-up alone is 0.360 ± 0.107). The differences in final accuracy between the verifiable, +0.3 and -0.1 settings are small compared with that spread, so read them as a trend, not a proven ranking. The gap in the confidently-wrong rate is larger and clearer.
 - The label-free reward is a majority vote over sampled answers. It is related to, but not the same as, minimizing entropy in a latent space.
 - The reward comes from a verifier or a majority vote, with no model of human preference, so this is reinforcement learning with verifiable rewards rather than full RLHF.
-- The in-browser engine and the PyTorch script use different models and training budgets. The numbers above come from the PyTorch runs only.
+- The in-browser engine and the PyTorch script use different models and training budgets. The first results table comes from the PyTorch runs only.
+- The TRL extension used 3 seeds, one positive entropy coefficient and a task that plain GRPO solves almost completely. A learning rate of 1e-5 was unstable in an early test and is not in the table.
