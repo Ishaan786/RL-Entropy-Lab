@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RL entropy lab</title>
+<meta name="claude:search" content="An interactive reinforcement-learning lab that trains a tiny policy network in the browser on a compositional task. Controls for reward type, GRPO or REINFORCE, entropy bonus, KL penalty and temperature; live charts of held-out accuracy, entropy, pass@k and reward quality, a policy map of every prompt, a network inspector, 5-seed runs and JSON import. Looks like a cool-grey instrument panel with blue and orange data colors. Also called an RLHF or RLVR playground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a sticky control rail on the left, an instrument stage on the right: run bar, readouts, four charts, policy map, runs. */
+:root{
+  color-scheme: light;
+  --bg:#f2f4f7; --panel:#ffffff; --ink:#15202b; --ink2:#566475; --rule:#dbe0e7; --wash:#eaeef3;
+  --accent:#1b64be; --accent-ink:#ffffff;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; --s5:#ee7fac; --s6:#008a17; --s7:#6a4ce2; --s8:#ec4647;
+  --good:#006c10; --bad:#c22b2c;
+  --font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif; --mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  color-scheme: dark;
+  --bg:#0f1317; --panel:#191919; --ink:#efefef; --ink2:#9c9c9c; --rule:#2c3238; --wash:#23282d;
+  --accent:#338ced; --accent-ink:#0b1117;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+  --good:#3ccf55; --bad:#eb6263;
+}}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --bg:#0f1317; --panel:#191919; --ink:#efefef; --ink2:#9c9c9c; --rule:#2c3238; --wash:#23282d;
+  --accent:#338ced; --accent-ink:#0b1117;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; --s5:#e24d8b; --s6:#0aac23; --s7:#9887ef; --s8:#eb6263;
+  --good:#3ccf55; --bad:#eb6263;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+button,select,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{max-width:1500px;margin:0 auto;padding:22px 16px 14px;display:flex;gap:24px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+.top h1{margin:0;font:600 26px/1.15 var(--font);letter-spacing:-.01em}
+.top p{margin:6px 0 0;max-width:64ch;color:var(--ink2)}
+.top .tag{font:500 12px var(--mono);color:var(--ink2);border:1px solid var(--rule);border-radius:999px;padding:4px 10px;background:var(--panel)}
+</style>
+<header class="top">
+  <div>
+    <h1>RL entropy lab</h1>
+    <p>Train a small policy with reinforcement learning, live in this tab. Change the reward, the entropy term and the KL leash, then watch accuracy on unseen prompts, entropy and pass@k respond.</p>
+  </div>
+  <span class="tag" id="runtag">numbers from real training, computed in your browser</span>
+</header>
+
+<style>
+.shell{max-width:1500px;margin:0 auto;padding:0 16px 48px;display:grid;grid-template-columns:316px minmax(0,1fr);gap:20px;align-items:start}
+.rail{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:4px 14px 14px}
+.stage{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;min-width:0}
+.card h2{margin:0 0 2px;font:600 15px/1.3 var(--font)}
+.card .sub{margin:0 0 10px;color:var(--ink2);font-size:13px;max-width:78ch}
+@media (max-width:980px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}}
+</style>
+<div class="shell">
+
+<aside class="rail" aria-label="Controls">
+<style>
+.rail details{border-bottom:1px solid var(--rule);padding:10px 0}
+.rail details:last-child{border-bottom:0}
+.rail summary{cursor:pointer;font:600 13px var(--font);letter-spacing:.02em;text-transform:uppercase;color:var(--ink2);list-style:none;display:flex;justify-content:space-between;align-items:center}
+.rail summary::-webkit-details-marker{display:none}
+.rail summary::after{content:'+';font:500 16px var(--mono)}
+.rail details[open] summary::after{content:'\2212'}
+.ctl{margin:12px 0 0}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.ctl output{font:500 13px var(--mono);color:var(--accent)}
+.ctl input[type=range]{width:100%;margin:6px 0 0;accent-color:var(--accent)}
+.ctl select,.ctl input[type=number]{width:100%;margin-top:6px;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--panel)}
+.ctl .hint{margin:2px 0 0;font-size:12px;color:var(--ink2)}
+.live{font:500 11px var(--mono);padding:1px 6px;border-radius:999px;background:var(--wash);color:var(--ink2);margin-left:6px}
+.derived{margin:10px 0 0;padding:8px 10px;border-radius:6px;background:var(--wash);font:400 12px/1.5 var(--mono);color:var(--ink2)}
+</style>
+<details>
+  <summary>1 Task</summary>
+  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">A prompt is a pair (a, b). Two hidden skills map it to an answer: the first part depends only on a, the second only on b. Changing these resets the run.</p>
+  <div class="ctl"><label for="c-A">Values per factor <output id="o-A"></output></label><input id="c-A" type="range" min="6" max="20" step="1"></div>
+  <div class="ctl"><label for="c-Q">Outputs per skill <output id="o-Q"></output></label><input id="c-Q" type="range" min="3" max="6" step="1"><p class="hint" id="h-Q"></p></div>
+  <div class="ctl"><label for="c-sftFrac">Labelled warm-up prompts <output id="o-sftFrac"></output></label><input id="c-sftFrac" type="range" min="10" max="60" step="5"></div>
+  <div class="ctl"><label for="c-testFrac">Held-out prompts <output id="o-testFrac"></output></label><input id="c-testFrac" type="range" min="10" max="40" step="5"><p class="hint">Never trained on. This is the generalization test.</p></div>
+  <div class="ctl"><label for="c-H">Hidden units <output id="o-H"></output></label><input id="c-H" type="range" min="16" max="128" step="8"></div>
+  <div class="ctl"><label for="c-seed">Seed</label><input id="c-seed" type="number" min="0" max="99" step="1"></div>
+  <div class="derived" id="derived"></div>
+</details>
+<details>
+  <summary>2 Warm-up (supervised)</summary>
+  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Cross-entropy on labelled prompts. It plays the role of SFT before RL.</p>
+  <div class="ctl"><label for="c-sftSteps">Warm-up steps <output id="o-sftSteps"></output></label><input id="c-sftSteps" type="range" min="0" max="400" step="10"></div>
+  <div class="ctl"><label for="c-sftLr">Learning rate <output id="o-sftLr"></output><span class="live">live</span></label><input id="c-sftLr" type="range" min="-3" max="-1.3" step="0.05"></div>
+  <div class="ctl"><label for="c-wd">Weight decay <output id="o-wd"></output><span class="live">live</span></label><input id="c-wd" type="range" min="0" max="0.05" step="0.001"></div>
+</details>
+<details open>
+  <summary>3 Reinforcement learning</summary>
+  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Sliders marked live change the run while it trains.</p>
+  <div class="ctl"><label for="c-reward">Reward <span class="live">live</span></label>
+    <select id="c-reward"><option value="verifiable">Verifiable: 1 if the answer is correct</option><option value="majority">Label-free: 1 if it matches the group's majority</option></select>
+    <p class="hint" id="h-reward"></p></div>
+  <div class="ctl"><label for="c-algo">Advantage <span class="live">live</span></label>
+    <select id="c-algo"><option value="grpo">GRPO: reward minus group mean, divided by std</option><option value="baseline">Mean baseline: reward minus group mean</option><option value="reinforce">REINFORCE: raw reward, no baseline</option></select></div>
+  <div class="ctl"><label for="c-rlSteps">RL steps per run <output id="o-rlSteps"></output></label><input id="c-rlSteps" type="range" min="50" max="1000" step="50"></div>
+  <div class="ctl"><label for="c-lr">Learning rate <output id="o-lr"></output><span class="live">live</span></label><input id="c-lr" type="range" min="-3" max="-1.3" step="0.05"></div>
+  <div class="ctl"><label for="c-G">Samples per prompt, G <output id="o-G"></output><span class="live">live</span></label><input id="c-G" type="range" min="2" max="32" step="1"></div>
+  <div class="ctl"><label for="c-B">Prompts per batch, B <output id="o-B"></output><span class="live">live</span></label><input id="c-B" type="range" min="4" max="64" step="4"></div>
+  <div class="ctl"><label for="c-betaH">Entropy coefficient <output id="o-betaH"></output><span class="live">live</span></label><input id="c-betaH" type="range" min="-0.2" max="0.5" step="0.01"><p class="hint">Above 0 rewards randomness. Below 0 minimizes entropy.</p></div>
+  <div class="ctl"><label for="c-betaKL">KL coefficient <output id="o-betaKL"></output><span class="live">live</span></label><input id="c-betaKL" type="range" min="0" max="2" step="0.05"><p class="hint">Pulls the policy back toward the warm-up policy.</p></div>
+  <div class="ctl"><label for="c-T">Temperature <output id="o-T"></output><span class="live">live</span></label><input id="c-T" type="range" min="0.5" max="2" step="0.05"></div>
+</details>
+</aside>
+
+<main class="stage">
+
+<section class="card" aria-label="Run controls">
+<style>
+.runbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{border:1px solid var(--rule);background:var(--panel);border-radius:7px;padding:7px 12px;cursor:pointer;font-weight:500;line-height:1.2}
+.btn:hover{background:var(--wash)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.runbar .grow{flex:1}
+.runbar label{display:flex;gap:6px;align-items:center;color:var(--ink2);font-size:13px}
+.runbar select{padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--panel)}
+.status{margin:10px 0 0;font:400 13px var(--mono);color:var(--ink2)}
+.phases{display:flex;gap:6px;margin:12px 0 0;flex-wrap:wrap}
+.phase{flex:1;min-width:120px;padding:6px 10px;border-radius:6px;background:var(--wash);color:var(--ink2);font-size:12px;font-weight:500}
+.phase.on{background:var(--accent);color:var(--accent-ink)}
+.phase.done{background:var(--wash);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+.presets{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--rule)}
+.presets h2{margin:0 0 8px;font:600 13px var(--font);color:var(--ink2);text-transform:uppercase;letter-spacing:.02em}
+.preset-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.preset{text-align:left;border:1px solid var(--rule);background:var(--panel);border-radius:8px;padding:8px 10px;cursor:pointer}
+.preset:hover{border-color:var(--accent)}
+.preset b{display:block;font-weight:600;font-size:13px}
+.preset span{display:block;color:var(--ink2);font-size:12px;margin-top:2px}
+</style>
+<div class="runbar">
+  <button class="btn" id="b-reset" type="button">Reset</button>
+  <button class="btn" id="b-sft" type="button">Run warm-up</button>
+  <button class="btn primary" id="b-rl" type="button">Run RL</button>
+  <button class="btn" id="b-full" type="button">Reset and run both</button>
+  <button class="btn" id="b-pause" type="button">Pause</button>
+  <button class="btn" id="b-step" type="button">Step once</button>
+  <span class="grow"></span>
+  <label for="speed">Speed <select id="speed"><option value="1">1 step per frame</option><option value="3" selected>3 steps per frame</option><option value="8">8 steps per frame</option><option value="25">25 steps per frame</option></select></label>
+</div>
+<div class="phases" id="phases"></div>
+<p class="status" id="status" aria-live="polite"></p>
+<div class="presets">
+  <h2>Experiments</h2>
+  <div class="preset-row" id="presets"></div>
+</div>
+</section>
+
+<section aria-label="Readouts">
+<style>
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (min-width:640px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:1300px){.tiles{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.tile{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;min-width:0}
+.tile .k{font-size:12px;color:var(--ink2);font-weight:500}
+.tile .v{font:500 24px/1.2 var(--mono);margin-top:2px;font-variant-numeric:tabular-nums}
+.tile .d{font:400 12px var(--mono);color:var(--ink2);min-height:18px}
+.tile .d.up{color:var(--good)} .tile .d.down{color:var(--bad)}
+.tile .bar{height:4px;border-radius:2px;background:var(--wash);margin-top:6px;overflow:hidden}
+.tile .bar i{display:block;height:100%;background:var(--s1);width:0}
+</style>
+<div class="tiles" id="tiles"></div>
+</section>
+
+<section aria-label="Charts">
+<style>
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px}
+.chart-wrap{position:relative}
+canvas.ch{width:100%;height:230px;display:block;touch-action:pan-y}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 0;font-size:12px;color:var(--ink2)}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
+</style>
+<div class="charts">
+  <div class="card"><h2>Accuracy</h2><p class="sub">Chance an answer sampled from the policy is correct, averaged over each prompt group.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-acc" role="img" aria-label="Accuracy over training steps"></canvas></div><div class="legend" id="lg-acc"></div></div>
+  <div class="card"><h2>Entropy</h2><p class="sub">How spread out the policy is, in nats. The dashed line is a uniform guess over every answer.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-ent" role="img" aria-label="Policy entropy over training steps"></canvas></div><div class="legend" id="lg-ent"></div></div>
+  <div class="card"><h2>pass@k on held-out prompts</h2><p class="sub">Chance that at least one of k samples is right. The gap between pass@1 and pass@32 is how much the policy still hedges.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-pk" role="img" aria-label="pass at k on held-out prompts"></canvas></div><div class="legend" id="lg-pk"></div></div>
+  <div class="card"><h2>Reward quality and failure signals</h2><p class="sub">With a label-free reward, check how often the reward agrees with the truth, and how often the policy is confidently wrong.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-sig" role="img" aria-label="Reward agreement and confidently wrong rate"></canvas></div><div class="legend" id="lg-sig"></div></div>
+</div>
+</section>
+
+<section class="card" aria-label="Policy map and network inspector">
+<style>
+.map{display:grid;grid-template-columns:minmax(260px,430px) minmax(0,1fr);gap:20px;align-items:start}
+@media (max-width:1180px){.map{grid-template-columns:minmax(0,1fr)}}
+.map-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.map-tools select{padding:5px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--panel)}
+.map-tools label{font-size:13px;color:var(--ink2);display:flex;gap:6px;align-items:center}
+canvas#grid{width:100%;aspect-ratio:1/1;display:block;cursor:pointer;border-radius:6px}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 0;font-size:12px;color:var(--ink2)}
+.key b{display:inline-block;width:0;height:0;border-style:solid;border-width:8px 8px 0 0;margin-right:5px;vertical-align:middle}
+.ins h3{margin:0 0 4px;font:600 14px var(--font)}
+.pill{display:inline-block;font:500 11px var(--mono);padding:2px 8px;border-radius:999px;background:var(--wash);color:var(--ink2);margin-left:6px;vertical-align:1px}
+.facts{margin:4px 0 8px;font:400 13px var(--mono);color:var(--ink2)}
+.facts b{color:var(--ink);font-weight:500}
+canvas.mini{width:100%;display:block}
+.cap{font-size:12px;color:var(--ink2);margin:10px 0 3px;font-weight:500}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{font:500 12px var(--mono);padding:3px 8px;border-radius:6px;border:1px solid var(--rule)}
+.chip.ok{border-color:var(--good);color:var(--good)} .chip.no{color:var(--ink2)} .chip.maj{background:var(--wash)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+</style>
+<h2>Policy map</h2>
+<p class="sub">Every prompt in the task, colored by what the policy does with it right now. Click a cell to inspect that prompt, sample from the policy and look inside the network.</p>
+<div class="map">
+  <div>
+    <div class="map-tools">
+      <label for="gridmode">Color by <select id="gridmode"><option value="pcorrect">Chance of a correct answer</option><option value="entropy">Entropy</option><option value="argmax">Best guess right or wrong</option></select></label>
+      <label for="fade"><input type="checkbox" id="fade"> Fade prompts it trained on</label>
+    </div>
+    <canvas id="grid" role="img" aria-label="Policy map of all prompts"></canvas>
+    <div class="key" id="gridkey"></div>
+  </div>
+  <div class="ins" id="inspector">
+    <h3 id="ins-title"></h3>
+    <div class="facts" id="ins-facts"></div>
+    <div class="cap">Probability of each answer</div>
+    <canvas class="mini" id="ins-dist" height="120"></canvas>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+      <button class="btn" id="b-roll" type="button">Sample from the policy</button>
+      <span style="font-size:12px;color:var(--ink2)" id="roll-note"></span>
+    </div>
+    <div class="chips" id="ins-chips"></div>
+    <div class="cap">Inside the network for this prompt: input, hidden activations, output logits</div>
+    <canvas class="mini" id="ins-net" height="96"></canvas>
+    <div class="two">
+      <div><div class="cap">Skill 1 on held-out prompts, by a-value</div><canvas class="mini" id="sk-a" height="56"></canvas></div>
+      <div><div class="cap">Skill 2 on held-out prompts, by b-value</div><canvas class="mini" id="sk-b" height="56"></canvas></div>
+    </div>
+    <div class="cap">Input weights. Rows are hidden units, columns are a-values then b-values.</div>
+    <canvas class="mini" id="ins-w1" height="120"></canvas>
+  </div>
+</div>
+</section>
+
+<section class="card" aria-label="Saved runs">
+<style>
+.runs-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.tablewrap{overflow-x:auto}
+table.runs{border-collapse:collapse;width:100%;min-width:640px;font-size:13px}
+table.runs th{font-weight:500;color:var(--ink2);text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule);white-space:nowrap}
+table.runs td{padding:6px 8px;border-bottom:1px solid var(--rule);font-variant-numeric:tabular-nums}
+table.runs td.n{font-family:var(--mono)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.empty{color:var(--ink2);font-size:13px;padding:8px 0}
+.io{width:100%;min-height:110px;margin-top:10px;padding:8px;border:1px solid var(--rule);border-radius:6px;background:var(--panel);font:400 12px/1.45 var(--mono);resize:vertical}
+.msg{font-size:12px;color:var(--ink2);margin:6px 0 0;min-height:18px}
+</style>
+<h2>Runs</h2>
+<p class="sub">Save a run to overlay it on the charts. A 5-seed run varies the task split and the initialization, then draws the mean with a band for one standard deviation. Import curves from your own PyTorch experiments to plot them here.</p>
+<div class="runs-actions">
+  <button class="btn" id="b-save" type="button">Save current run</button>
+  <button class="btn primary" id="b-seeds" type="button">Run 5 seeds and save</button>
+  <button class="btn" id="b-export" type="button">Export all as JSON</button>
+  <button class="btn" id="b-import" type="button">Import runs from JSON</button>
+  <button class="btn" id="b-clear" type="button">Clear runs</button>
+</div>
+<div class="tablewrap"><table class="runs" id="runs"></table></div>
+<textarea class="io" id="io" spellcheck="false" aria-label="Runs JSON for export or import" placeholder="Export fills this box. To import, paste JSON here and press Import runs from JSON."></textarea>
+<p class="msg" id="msg" aria-live="polite"></p>
+</section>
+
+<section class="card" aria-label="How it works">
+<style>
+.notes details{border-top:1px solid var(--rule);padding:8px 0}
+.notes summary{cursor:pointer;font-weight:600}
+.notes p,.notes li{color:var(--ink2);max-width:80ch}
+.notes code,.notes pre{font-family:var(--mono);font-size:12px}
+.notes pre{background:var(--wash);padding:10px;border-radius:6px;overflow-x:auto;color:var(--ink)}
+</style>
+<h2>How it works</h2>
+<div class="notes">
+<details><summary>What is being trained</summary>
+<p>A policy network with one hidden layer (tanh) reads a one-hot encoding of a and b and outputs logits over Q&times;Q possible answers. The policy is the softmax of the logits divided by the temperature. The correct answer for a prompt is the pair (f(a), g(b)), where f and g are fixed random maps the network has to discover.</p>
+<p>Prompts split three ways. Warm-up prompts have labels and are used for supervised training. RL prompts only provide a reward. Held-out prompts are never trained on, and every accuracy on that group measures whether the two skills combine in pairs the policy never saw.</p></details>
+<details><summary>One RL step</summary>
+<ol><li>Sample B prompts from the RL group and G answers per prompt from the current policy.</li>
+<li>Score each answer. A verifiable reward is 1 for a correct answer. The label-free reward is 1 when the answer equals the most common answer in its group of G, so no label is read.</li>
+<li>Turn rewards into advantages: GRPO uses (reward &minus; group mean) / group std, the baseline option drops the division, and REINFORCE uses the raw reward.</li>
+<li>Take a policy-gradient step on &minus;advantage &times; log-probability, plus an entropy bonus (coefficient &times; entropy) and a KL penalty toward the warm-up policy. The optimizer is Adam.</li></ol>
+<p>Each batch makes one update, so the PPO probability-ratio clip would never trigger. It is left out.</p></details>
+<details><summary>What is exact and what is sampled</summary>
+<p>The answer vocabulary is small, so accuracy (the mean probability of the correct answer), entropy, KL and pass@k = 1 &minus; (1 &minus; p)<sup>k</sup> are computed exactly from the probabilities, not estimated from samples. The reward used for training is sampled, as in real RLHF.</p>
+<p>The same loop appears in LLM post-training libraries such as verl and TRL. They sample whole token sequences, score them with a verifier or reward model, and apply the same kinds of advantage, entropy and KL terms.</p></details>
+<details><summary>Limits</summary>
+<p>This is a single-step policy on a toy task. Held-out prompts share skills with training prompts, so the generalization measured here is compositional, not out-of-domain. Single runs are noisy, so use the 5-seed button before drawing a conclusion.</p></details>
+<details><summary>JSON format for importing your own runs</summary>
+<pre>{ "runs": [ {
+  "name": "GRPO, entropy 0.1 (PyTorch)",
+  "seeds": 3,
+  "steps": [0, 10, 20, 30],
+  "metrics": { "acc_test": [0.31, 0.44, 0.58, 0.66],
+               "ent_test": [1.2, 1.0, 0.8, 0.6] },
+  "sd": { "acc_test": [0.03, 0.04, 0.04, 0.05] },
+  "passk": { "k": [1, 2, 4, 8, 16, 32], "test": [0.66, 0.76, 0.85, 0.91, 0.95, 0.97] }
+} ] }</pre>
+<p>Supported metric keys: acc_test, acc_rl, ent_test, ent_rl, pass8_test, conf_wrong_test, agree, kl. Every array must have the same length as steps. Any key can be left out.</p></details>
+</div>
+</section>
+
+</main>
+</div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
