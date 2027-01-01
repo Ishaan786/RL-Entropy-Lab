@@ -1,8 +1,23 @@
 # RL entropy lab
 
-An interactive study of how reward type, entropy coefficient and KL penalty change what reinforcement learning does to a small policy, measured on prompt combinations the model never saw during training.
+An interactive study of how reward type, entropy coefficient and KL penalty change what reinforcement learning does to a small model (the policy), measured on pair combinations the model never saw during training.
 
 **Live demo:** https://ishaan786.github.io/RL-Entropy-Lab/
+
+## The question, in plain words
+
+Can a model that is only told "right" or "wrong" still answer combinations it never practised, and does keeping it a little uncertain while it learns help?
+
+In technical terms: how the reward type, the entropy coefficient and the KL penalty affect held-out compositional generalization under reinforcement learning with verifiable rewards.
+
+**The task.** Every question is a pair of codes, `a` and `b`. Two secret rules translate them: Rule 1 turns `a` into a new code and Rule 2 turns `b` into a new code. The correct answer is the two new codes together. The model is never shown the rules. Example: for the pair (4, 10), Rule 1 might turn 4 into 4 and Rule 2 turn 10 into 3, so the answer is 4·3.
+
+**Three steps.**
+1. Warm-up: the model is shown the right answers for some pairs.
+2. Reinforcement learning: on other pairs it only gets a 1 for right or a 0 for wrong, and repeats what worked.
+3. Exam: it is scored on pairs it has never seen. A good score means it learned the two rules and can combine them.
+
+**Why two codes and not one.** With a single random lookup table, a held-out value would be one the model never saw, so nothing it learned could help. With two independent codes, every held-out pair is a new combination of values the model has seen in other pairs. This is a minimal, controlled form of held-out combinations, not a deep test of composition.
 
 ## What is in this repo
 
@@ -14,20 +29,18 @@ An interactive study of how reward type, entropy coefficient and KL penalty chan
 | `train/trl_grpo_entropy.ipynb` | Colab notebook that repeats the study on a real language model (Qwen2.5-0.5B-Instruct) with Hugging Face Transformers and TRL. |
 | `train/trl_results.json` | Raw results from that notebook (3 seeds per setting). |
 
-## The task
-
-A prompt is a pair `(a, b)`. Two hidden maps turn it into an answer `(f(a), g(b))`. The policy is first warmed up with supervised labels on some pairs, then trained with RL on other pairs using reward only, and finally tested on pairs it never saw. Held-out accuracy therefore measures whether the two learned skills combine on new pairs.
-
 ## How to use the page
 
+- Read the **Start here** box at the top. It explains the task with a live example from the current run, and has a glossary.
+- **Try this** has two parts. The quick-look buttons run one training run. **Fair test** runs the baseline and the uncertainty bonus on 5 seeds each and reports the averages.
 - Pick a reward (verifiable, or label-free majority vote), the advantage type, the entropy coefficient and the KL coefficient, then press **Run RL**. Sliders marked "live" can be changed while training runs.
-- Click any cell of the **policy map** to inspect that prompt: its answer distribution, sampled rollouts, and the network's hidden activations.
+- Click any square of the **map of every pair** to inspect that pair: its answer probabilities and sampled guesses. Under "Advanced: look inside the network" you can see the network's hidden activations.
 - **Run 5 seeds and save** repeats the run with different task splits and initializations and draws the mean with a band of one standard deviation.
-- **Import runs from JSON** overlays your own results. This page opens with the PyTorch runs from `runs.json` already loaded.
+- **Import runs from JSON** overlays your own results. The page opens with the PyTorch runs from `runs.json` already loaded and marked "PyTorch". Runs you save on the page are marked "browser".
 
 ## Results (PyTorch, 5 seeds)
 
-Held-out prompts, mean over 5 seeds. Held-out accuracy at the start of RL (after warm-up) was **0.360 ± 0.107** for every setting, because they share the same warm-up. Values are read from the table in the live page and rounded to two decimals.
+Held-out pairs, mean over 5 seeds. Held-out accuracy at the start of RL (after warm-up) was **0.360 ± 0.107** for every setting, because they share the same warm-up. Values are read from the table in the live page and rounded to two decimals.
 
 | Setting | Held-out accuracy at end | Change vs warm-up | Entropy (nats) | pass@8 | Confidently wrong |
 |---|---|---|---|---|---|
@@ -42,9 +55,13 @@ What the runs show:
 - A positive entropy coefficient keeps the policy more spread out and leaves very few answers that are confidently wrong (0.02, against 0.13 for plain GRPO and 0.23 when entropy is pushed down).
 - The label-free majority-vote reward, started from this weak warm-up, does not improve held-out accuracy, and nearly half of its held-out answers are confidently wrong.
 
+### The in-browser version is a separate, easier setup
+
+The page's own training engine is smaller and reaches a higher starting point (about 0.5 held-out accuracy after warm-up, against 0.36 in PyTorch), so its numbers are not comparable with the table above. The **Fair test** button on the page reports its own 5-seed comparison. With the default settings and seeds 0 to 4, it gave held-out accuracy 0.86 ± 0.09 for the baseline and 0.95 ± 0.02 for the +0.3 bonus, with no confidently wrong answers in either. So the confidently-wrong gap in the table above comes from the PyTorch version only, and the browser version shows it only when entropy is pushed down (coefficient -0.1).
+
 ## Reproduce the PyTorch results
 
-```bash
+```
 pip install torch numpy
 python train/grpo_compositional.py --name "GRPO, verifiable" --seeds 5 --out runs.json
 python train/grpo_compositional.py --name "Entropy +0.3" --beta-h 0.3 --seeds 5 --out runs.json --append
@@ -69,9 +86,13 @@ This runs on a CPU in a couple of minutes, including on the free tier of Google 
 
 ## Limitations
 
-- This is a small toy task with a single-step policy. Held-out prompts share their two skills with the training prompts, so the experiment measures compositional generalization, not transfer to a new domain.
+- This is a small toy task with a single-step model. Held-out pairs use the same two rules as the training pairs, so the experiment measures compositional generalization, not transfer to a new domain.
 - Five seeds is a small sample, and the seed-to-seed spread is large (the warm-up alone is 0.360 ± 0.107). The differences in final accuracy between the verifiable, +0.3 and -0.1 settings are small compared with that spread, so read them as a trend, not a proven ranking. The gap in the confidently-wrong rate is larger and clearer.
+- With very few values per factor (for example 6), the held-out set is tiny (7 pairs) and the model has too little data to learn the rules. In the in-browser version, over 10 seeds, held-out accuracy went only from 0.11 to 0.16, while accuracy on the practice pairs reached 0.61. At the default 14 values it went from 0.50 to 0.90.
 - The label-free reward is a majority vote over sampled answers. It is related to, but not the same as, minimizing entropy in a latent space.
+- The PyTorch model is a small Transformer, chosen to resemble language-model architecture. The task itself does not need one (the browser version uses a one-hidden-layer network), and the two architectures were not compared.
 - The reward comes from a verifier or a majority vote, with no model of human preference, so this is reinforcement learning with verifiable rewards rather than full RLHF.
 - The in-browser engine and the PyTorch script use different models and training budgets. The first results table comes from the PyTorch runs only.
 - The TRL extension used 3 seeds, one positive entropy coefficient and a task that plain GRPO solves almost completely. A learning rate of 1e-5 was unstable in an early test and is not in the table.
+
+**Acknowledgement:** The design, code and text was developed by Ishaan Gupta, with AI assistance for formatting and proofreading.
