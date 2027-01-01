@@ -19,9 +19,9 @@
     { name: 'Verifiable reward', blurb: 'The baseline. GRPO with a correct/incorrect reward.', set: {} },
     { name: 'Minimize entropy', blurb: 'Entropy coefficient -0.1. Watch confidently wrong answers appear.', set: { betaH: -0.1 } },
     { name: 'Entropy bonus', blurb: 'Entropy coefficient +0.3. Compare with the baseline over 5 seeds.', set: { betaH: 0.3 } },
-    { name: 'Label-free, weak start', blurb: 'Majority-vote reward after a weak warm-up. No labels in RL.', set: { reward: 'majority', lr: 0.003 } },
-    { name: 'Label-free, strong start', blurb: 'Same reward after a stronger warm-up (45% labelled prompts).', set: { reward: 'majority', lr: 0.003, sftFrac: 0.45 } },
-    { name: 'Tight KL leash', blurb: 'KL coefficient 1.0 keeps the policy near its warm-up self.', set: { betaKL: 1 } },
+    { name: 'Label-free, weak start', blurb: 'The model rewards itself for agreeing with its own most common answer, after a weak warm-up. No answer key in RL.', set: { reward: 'majority', lr: 0.003 } },
+    { name: 'Label-free, strong start', blurb: 'Same self-reward after a stronger warm-up (45% of pairs come with answers).', set: { reward: 'majority', lr: 0.003, sftFrac: 0.45 } },
+    { name: 'Tight KL leash', blurb: 'KL coefficient 1.0 keeps the model near where it was after warm-up.', set: { betaKL: 1 } },
   ];
 
   /* ---------------- state ---------------- */
@@ -62,6 +62,7 @@
     $('t-bonus').onclick = () => go(2);
     $('t-min').onclick = () => go(1);
     $('t-cmp').onclick = fairTest;
+    $('adv').addEventListener('toggle', () => { dirty = true; });
   }
   async function fairTest() {
     if (busy) return;
@@ -72,7 +73,7 @@
       drawRuns(); dirty = true; return;
     }
     btn.disabled = true; out.textContent = ''; drawRuns();
-    const jobs = [[0, 'Baseline, 5 seeds (this page)'], [2, 'Uncertainty bonus +0.3, 5 seeds (this page)']], made = [];
+    const jobs = [[0, 'Baseline \u00b7 browser'], [2, 'Uncertainty bonus +0.3 \u00b7 browser']], made = [];
     for (const [i, label] of jobs) {
       state.textContent = 'Running: ' + label + '. About ' + (made.length ? 'halfway done' : 'a few seconds per seed') + '.';
       applyPreset(i);
@@ -124,8 +125,8 @@
   const sign = v => (v >= 0 ? '+' : '\u2212') + Math.abs(v).toFixed(2);
   const algoName = a => a === 'grpo' ? 'GRPO' : a === 'baseline' ? 'Mean baseline' : 'REINFORCE';
   function describe(c) {
-    return [algoName(c.algo), c.reward === 'majority' ? 'label-free' : 'verifiable', 'H ' + c.betaH, 'KL ' + c.betaKL,
-      'lr ' + (+c.lr).toPrecision(2), 'warm-up ' + Math.round(c.sftFrac * 100) + '%'].join(' \u00b7 ');
+    return [algoName(c.algo), c.reward === 'majority' ? 'label-free' : 'verifiable', 'entropy bonus ' + c.betaH, 'KL ' + c.betaKL,
+      'learning rate ' + (+c.lr).toPrecision(2), Math.round(c.sftFrac * 100) + '% of pairs with answers'].join(' \u00b7 ');
   }
 
   /* ---------------- controls ---------------- */
@@ -172,7 +173,7 @@
       : 'The answer is compared with the true label, as a verifier would do for math or code.';
     if (lab) {
       const s = lab.sets;
-      $('derived').textContent = lab.N + ' prompts: ' + s.sft.length + ' labelled warm-up, ' + s.rl.length + ' for RL, ' + s.test.length + ' held out.';
+      $('derived').textContent = lab.N + ' pairs: ' + s.sft.length + ' with answers in warm-up, ' + s.rl.length + ' for RL, ' + s.test.length + ' held out.';
     }
   }
 
@@ -248,7 +249,7 @@
     const inRL = lab.phase === 'rl' && warm;
     const T = [
       { k: 'Held-out accuracy', s: 'exam score on unseen pairs', v: st.test.acc, d: inRL ? st.test.acc - warm.test.acc : null, good: 1, bar: st.test.acc },
-      { k: 'Accuracy on RL prompts', s: 'score on the pairs it practised', v: st.rl.acc, d: inRL ? st.rl.acc - warm.rl.acc : null, good: 1, bar: st.rl.acc },
+      { k: 'Accuracy on RL pairs', s: 'score on the pairs it practised', v: st.rl.acc, d: inRL ? st.rl.acc - warm.rl.acc : null, good: 1, bar: st.rl.acc },
       { k: 'Held-out entropy (nats)', s: 'how unsure it is (0 = certain)', v: st.test.ent, d: inRL ? st.test.ent - warm.test.ent : null, good: 0 },
       { k: 'Held-out pass@8', s: 'right at least once in 8 tries', v: st.test.pass8, d: inRL ? st.test.pass8 - warm.test.pass8 : null, good: 1, bar: st.test.pass8 },
       { k: 'Confidently wrong, held-out', s: 'sure of a wrong answer (over 80%)', v: st.test.confWrong, d: inRL ? st.test.confWrong - warm.test.confWrong : null, good: -1, bar: st.test.confWrong },
@@ -364,14 +365,14 @@
     const vl = [{ x: rlx, label: 'RL starts' }];
     const ink2 = tok('--ink2'), s1 = tok('--s1'), s2 = tok('--s2'), s7 = tok('--s7'), s8 = tok('--s8');
     putChart('ch-acc', { xlabel: 'training step', y0: 0, y1: 1, vlines: vl, series: [
-      { name: 'held-out prompts', x: H.step, y: H.acc_test, color: s1, w: 2.5 },
-      { name: 'RL prompts', x: H.step, y: H.acc_rl, color: s2, w: 2 },
-      { name: 'warm-up prompts', x: H.step, y: H.acc_sft, color: ink2, w: 1.5, dash: [5, 4] },
+      { name: 'held-out pairs', x: H.step, y: H.acc_test, color: s1, w: 2.5 },
+      { name: 'RL pairs', x: H.step, y: H.acc_rl, color: s2, w: 2 },
+      { name: 'warm-up pairs', x: H.step, y: H.acc_sft, color: ink2, w: 1.5, dash: [5, 4] },
       ...overlay('acc_test').map(s => Object.assign(s, { name: 'saved: ' + s.name })),
     ] }, 'lg-acc');
     putChart('ch-ent', { xlabel: 'training step', y0: 0, vlines: vl, yfmtTip: f3, hlines: [{ y: Math.log(lab.V) }], series: [
-      { name: 'held-out prompts', x: H.step, y: H.ent_test, color: s1, w: 2.5 },
-      { name: 'RL prompts', x: H.step, y: H.ent_rl, color: s2, w: 2 },
+      { name: 'held-out pairs', x: H.step, y: H.ent_test, color: s1, w: 2.5 },
+      { name: 'RL pairs', x: H.step, y: H.ent_rl, color: s2, w: 2 },
       ...overlay('ent_test').map(s => Object.assign(s, { name: 'saved: ' + s.name })),
     ] }, 'lg-ent');
     const lk = k => Math.log2(k);
@@ -417,8 +418,8 @@
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.strokeRect(ml + sb * cell + 1, mt + sa * cell + 1, cell - 2, cell - 2);
     cv._geom = { ml, mt, cell, A };
     const tri = c => '<b style="border-color:' + c + ' transparent transparent transparent"></b>';
-    $('gridkey').innerHTML = '<span>' + tri(splitCol.sft) + 'warm-up prompt (labelled)</span><span>' + tri(splitCol.rl) + 'RL prompt (reward only)</span><span>' + tri(splitCol.test) + 'held-out prompt</span>' +
-      '<span style="flex-basis:100%">' + ({ pcorrect: 'Darker blue means a higher chance of a correct answer.', entropy: 'Darker orange means a more spread-out policy.', argmax: 'Blue: best guess is right. Red: best guess is wrong. Deeper color means more confidence.' })[mode] + '</span>';
+    $('gridkey').innerHTML = '<span>' + tri(splitCol.sft) + 'warm-up pair (has its answer)</span><span>' + tri(splitCol.rl) + 'RL pair (reward only)</span><span>' + tri(splitCol.test) + 'held-out pair (exam)</span>' +
+      '<span style="flex-basis:100%">' + ({ pcorrect: 'Darker blue means a higher chance of a correct answer.', entropy: 'Darker orange means the model is less sure.', argmax: 'Blue: best guess is right. Red: best guess is wrong. Deeper color means more confidence.' })[mode] + '</span>';
   }
   function wireGrid() {
     const cv = $('grid');
@@ -432,11 +433,11 @@
   }
 
   /* ---------------- inspector ---------------- */
-  const SPLIT_NAME = { sft: 'warm-up prompt, labelled', rl: 'RL prompt, reward only', test: 'held-out prompt' };
+  const SPLIT_NAME = { sft: 'warm-up pair, has its answer', rl: 'RL pair, reward only', test: 'held-out pair (exam)' };
   function drawInspector(probs) {
     const info = lab.inspect(selected), p = info.p, V = lab.V;
     let am = 0; for (let k = 1; k < V; k++) if (p[k] > p[am]) am = k;
-    $('ins-title').innerHTML = 'Prompt (a = ' + info.a + ', b = ' + info.b + ') <span class="pill">' + SPLIT_NAME[info.split] + '</span>';
+    $('ins-title').innerHTML = 'Pair (a = ' + info.a + ', b = ' + info.b + ') <span class="pill">' + SPLIT_NAME[info.split] + '</span>';
     $('ins-facts').innerHTML = 'correct answer <b>' + lab.label(info.y) + '</b> &nbsp; chance correct <b>' + f2(p[info.y]) + '</b> &nbsp; entropy <b>' + f2(info.entropy) + '</b> &nbsp; best guess <b>' + lab.label(am) + '</b> (' + f2(p[am]) + ')';
     // distribution
     { const cv = $('ins-dist'), { ctx, W, H } = setupCanvas(cv, 120), ink = tok('--ink'), ink2 = tok('--ink2'), rule = tok('--rule');
@@ -459,10 +460,10 @@
         const r = rm ? (a === maj ? 1 : 0) : (a === d.truth ? 1 : 0), ok = a === d.truth;
         return '<span class="chip ' + (ok ? 'ok' : 'no') + (rm && a === maj ? ' maj' : '') + '">' + lab.label(a) + (ok ? ' \u2713' : '') + ' \u00b7 reward ' + r + '</span>';
       }).join('');
-      note.textContent = rm ? 'Majority answer ' + lab.label(maj) + (maj === d.truth ? ' is correct.' : ' is wrong, so the reward pushes the policy toward a wrong answer.') : '\u2713 marks the correct answer, which earns reward 1.';
+      note.textContent = rm ? 'Majority answer ' + lab.label(maj) + (maj === d.truth ? ' is correct.' : ' is wrong, so the reward pushes the model toward a wrong answer.') : '\u2713 marks the correct answer, which earns reward 1.';
     } else { chips.innerHTML = ''; note.textContent = 'Draws ' + cfg.G + ' answers, the same way an RL step does.'; }
     // network strips
-    { const cv = $('ins-net'), { ctx, W } = setupCanvas(cv, 96), ml = 56, pw = W - ml - 4, ink2 = tok('--ink2');
+    if ($('adv').open) { const cv = $('ins-net'), { ctx, W } = setupCanvas(cv, 96), ml = 56, pw = W - ml - 4, ink2 = tok('--ink2');
       ctx.font = '11px ' + tok('--mono'); ctx.fillStyle = ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const strip = (y, label, vals, colorOf, gapAt) => {
         ctx.fillStyle = ink2; ctx.fillText(label, 0, y + 9);
@@ -495,7 +496,7 @@
       bars('sk-a', ia, na); bars('sk-b', ib, nb);
     }
     // W1 heatmap
-    { const cv = $('ins-w1'), { ctx, W, H } = setupCanvas(cv, 120), m = lab.model, nin = m.inDim, nh = m.H;
+    if ($('adv').open) { const cv = $('ins-w1'), { ctx, W, H } = setupCanvas(cv, 120), m = lab.model, nin = m.inDim, nh = m.H;
       let mx = 1e-6; for (let i = 0; i < m.W1.length; i++) mx = Math.max(mx, Math.abs(m.W1[i]));
       const cw = W / nin, ch = H / nh;
       for (let j = 0; j < nh; j++) for (let i = 0; i < nin; i++) { ctx.fillStyle = diverge(m.W1[j * nin + i] / mx); ctx.fillRect(i * cw, j * ch, cw + .5, ch + .5); }
@@ -522,14 +523,14 @@
   }
   function drawLive() {                          // cheap: runs every frame, holds no controls
     const el = $('live-body'); if (!el) return;
-    el.innerHTML = '<tr><td><span class="sw" style="background:' + tok('--s1') + '"></span>Live run: ' + describe(cfg) + '</td>' + metricsCells(lab.history, 1) + '<td></td><td></td></tr>';
+    el.innerHTML = '<tr><td><span class="sw" style="background:' + tok('--s1') + '"></span>Current run (browser, 1 seed): ' + describe(cfg) + '</td>' + metricsCells(lab.history, 1) + '<td></td><td></td></tr>';
   }
   function drawRuns() {                          // rebuilt only when the saved list changes
     const rows = saved.map(r => '<tr><td><span class="sw" style="background:var(' + r.color + ')"></span>' + r.name.replace(/</g, '&lt;') + '</td>' + metricsCells(r.m, r.seeds) +
       '<td><label><input type="checkbox" data-vis="' + r.id + '"' + (r.visible ? ' checked' : '') + ' aria-label="Show this run on the charts"> show</label></td>' +
       '<td><button class="btn" data-del="' + r.id + '" type="button">Remove</button></td></tr>');
     $('runs').innerHTML = '<thead><tr><th>Run</th><th>Seeds</th><th>Held-out accuracy</th><th>Held-out entropy</th><th>pass@8</th><th>Confidently wrong</th><th>Charts</th><th></th></tr></thead><tbody id="live-body"></tbody><tbody id="saved-body">' +
-      (rows.length ? rows.join('') : '<tr><td colspan="8" class="empty">No saved runs yet. Save the live run, or run 5 seeds, to compare settings.</td></tr>') + '</tbody>';
+      (rows.length ? rows.join('') : '<tr><td colspan="8" class="empty">No saved runs yet. Save the current run, or run 5 seeds, to compare settings.</td></tr>') + '</tbody>';
     $('runs').querySelectorAll('[data-vis]').forEach(el => el.onchange = () => { saved.find(r => r.id == el.dataset.vis).visible = el.checked; dirty = true; });
     $('runs').querySelectorAll('[data-del]').forEach(el => el.onclick = () => { saved = saved.filter(r => r.id != el.dataset.del); drawRuns(); dirty = true; });
     drawLive();
@@ -558,7 +559,7 @@
         }
       }
       const pk = KS.map((_, j) => out.reduce((a, o) => a + o.pk[j], 0) / n);
-      if (addRun({ name: label || describe(cfg), steps: out[0].H.step.slice(), m, sd, passk: { k: KS.slice(), test: pk }, seeds: n, cfg: Object.assign({}, cfg) })) { msg('Saved a ' + n + '-seed run. The bands show one standard deviation.'); return true; }
+      if (addRun({ name: label || (describe(cfg) + ' \u00b7 browser'), steps: out[0].H.step.slice(), m, sd, passk: { k: KS.slice(), test: pk }, seeds: n, cfg: Object.assign({}, cfg) })) { msg('Saved a ' + n + '-seed run. The bands show one standard deviation.'); return true; }
       return false;
     } finally { busy = false; $('b-seeds').disabled = false; }
   }
@@ -592,7 +593,7 @@
     if (n) msg('Imported ' + n + ' run' + (n > 1 ? 's' : '') + '.');
   }
   function wireRuns() {
-    $('b-save').onclick = () => { if (addRun(Object.assign(snapshotRun(), { name: describe(cfg), cfg: Object.assign({}, cfg) }))) msg('Saved the live run. It stays on the charts while you try other settings.'); };
+    $('b-save').onclick = () => { if (addRun(Object.assign(snapshotRun(), { name: describe(cfg) + ' \u00b7 browser', cfg: Object.assign({}, cfg) }))) msg('Saved the current run. It stays on the charts while you try other settings.'); };
     $('b-seeds').onclick = () => runSeeds(5);
     $('b-clear').onclick = () => { saved = []; drawRuns(); dirty = true; msg('Cleared saved runs.'); };
     $('b-export').onclick = async () => {
@@ -628,11 +629,9 @@
     const st = { test: lab.setStats(probs, 'test'), rl: lab.setStats(probs, 'rl'), sft: lab.setStats(probs, 'sft') };
     drawRunBar(); drawTiles(st, probs); drawCharts(); drawGrid(probs); drawInspector(probs); drawLive();
   }
-  function start(data) {
-    if (data && data.cfg) Object.assign(cfg, data.cfg);
+  function start() {
     wireControls(); wireRunBar(); wireGrid(); wireRuns(); wirePresets(); wireIntro();
     newLab(); updateDerived(); drawRuns();
-    if (data && Array.isArray(data.saved)) data.saved.forEach(r => { try { addRun(Object.assign(normalizeRun({ name: r.name, steps: r.steps, metrics: r.m, sd: r.sd, passk: r.passk, seeds: r.seeds }, 0), { color: r.color, visible: r.visible })); } catch (e) { /* skip a run that no longer parses */ } });
     runSync();                                   // open on a finished default run, never an empty shell
     presetName = 'Showing the default experiment';
     window.addEventListener('resize', () => { dirty = true; });
@@ -642,10 +641,12 @@
     // When a runs.json sits beside the page (for example on GitHub Pages), open with those runs overlaid.
     fetch('runs.json').then(r => (r.ok ? r.text() : null)).then(t => {
       if (!t) return;
-      try { JSON.parse(t); } catch (e) { return; }
-      if (!saved.length) importRuns(t);
+      let obj; try { obj = JSON.parse(t); } catch (e) { return; }
+      const list = Array.isArray(obj) ? obj : (obj && obj.runs);
+      if (Array.isArray(list)) list.forEach(r => { if (r && typeof r.name === 'string' && !/pytorch|browser/i.test(r.name)) r.name += ' \u00b7 PyTorch'; });
+      if (!saved.length) importRuns(JSON.stringify(obj));
     }).catch(() => { /* no runs.json here, which is fine */ });
   }
-  // Start with the application's built-in defaults in a standard browser.
-  start({});
+  // Start with the built-in defaults in a standard browser.
+  start();
 })();

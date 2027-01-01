@@ -90,20 +90,20 @@ button,select,input,textarea{font:inherit;color:inherit}
 <details>
   <summary>1 Task</summary>
   <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Each question is a pair of codes (a, b). Rule 1 translates a and Rule 2 translates b, and the answer is both translations. Changing these resets the run.</p>
-  <div class="ctl"><label for="c-A">Values per factor <output id="o-A"></output></label><input id="c-A" type="range" min="6" max="20" step="1"></div>
-  <div class="ctl"><label for="c-Q">Outputs per skill <output id="o-Q"></output></label><input id="c-Q" type="range" min="3" max="6" step="1"><p class="hint" id="h-Q"></p></div>
-  <div class="ctl"><label for="c-sftFrac">Labelled warm-up prompts <output id="o-sftFrac"></output></label><input id="c-sftFrac" type="range" min="10" max="60" step="5"></div>
-  <div class="ctl"><label for="c-testFrac">Held-out prompts <output id="o-testFrac"></output></label><input id="c-testFrac" type="range" min="10" max="40" step="5"><p class="hint">Never trained on. This is the generalization test.</p></div>
-  <div class="ctl"><label for="c-H">Hidden units <output id="o-H"></output></label><input id="c-H" type="range" min="16" max="128" step="8"></div>
-  <div class="ctl"><label for="c-seed">Seed</label><input id="c-seed" type="number" min="0" max="99" step="1"></div>
+  <div class="ctl"><label for="c-A">Values per factor <output id="o-A"></output></label><input id="c-A" type="range" min="6" max="20" step="1"><p class="hint">How many values a and b can each take. The number of pairs is this number squared.</p></div>
+  <div class="ctl"><label for="c-Q">Outputs per rule <output id="o-Q"></output></label><input id="c-Q" type="range" min="3" max="6" step="1"><p class="hint" id="h-Q"></p></div>
+  <div class="ctl"><label for="c-sftFrac">Pairs with answers in warm-up <output id="o-sftFrac"></output></label><input id="c-sftFrac" type="range" min="10" max="60" step="5"></div>
+  <div class="ctl"><label for="c-testFrac">Pairs held out for the exam <output id="o-testFrac"></output></label><input id="c-testFrac" type="range" min="10" max="40" step="5"><p class="hint">Never used for training. The exam score comes from these.</p></div>
+  <div class="ctl"><label for="c-H">Hidden units <output id="o-H"></output></label><input id="c-H" type="range" min="16" max="128" step="8"><p class="hint">The size of the network (its hidden units).</p></div>
+  <div class="ctl"><label for="c-seed">Seed</label><input id="c-seed" type="number" min="0" max="99" step="1"><p class="hint">Fixes the secret rules and the split of pairs. Change it for a fresh task.</p></div>
   <div class="derived" id="derived"></div>
 </details>
 <details>
   <summary>2 Warm-up (supervised)</summary>
-  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Cross-entropy on labelled prompts. It plays the role of SFT before RL.</p>
-  <div class="ctl"><label for="c-sftSteps">Warm-up steps <output id="o-sftSteps"></output></label><input id="c-sftSteps" type="range" min="0" max="400" step="10"></div>
-  <div class="ctl"><label for="c-sftLr">Learning rate <output id="o-sftLr"></output><span class="live">live</span></label><input id="c-sftLr" type="range" min="-3" max="-1.3" step="0.05"></div>
-  <div class="ctl"><label for="c-wd">Weight decay <output id="o-wd"></output><span class="live">live</span></label><input id="c-wd" type="range" min="0" max="0.05" step="0.001"></div>
+  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Ordinary supervised learning on the pairs that come with answers, like studying with an answer key. It plays the role of SFT before RL.</p>
+  <div class="ctl"><label for="c-sftSteps">Warm-up steps <output id="o-sftSteps"></output></label><input id="c-sftSteps" type="range" min="0" max="400" step="10"><p class="hint">How long the warm-up lasts.</p></div>
+  <div class="ctl"><label for="c-sftLr">Learning rate <output id="o-sftLr"></output><span class="live">live</span></label><input id="c-sftLr" type="range" min="-3" max="-1.3" step="0.05"><p class="hint">The size of each update. Too high is unstable, too low is slow.</p></div>
+  <div class="ctl"><label for="c-wd">Weight decay <output id="o-wd"></output><span class="live">live</span></label><input id="c-wd" type="range" min="0" max="0.05" step="0.001"><p class="hint">Gently shrinks the network’s weights. Leave at 0 unless you are curious.</p></div>
 </details>
 <details open>
   <summary>3 Reinforcement learning</summary>
@@ -112,14 +112,14 @@ button,select,input,textarea{font:inherit;color:inherit}
     <select id="c-reward"><option value="verifiable">Verifiable: 1 if the answer is correct</option><option value="majority">Label-free: 1 if it matches the group's majority</option></select>
     <p class="hint" id="h-reward"></p></div>
   <div class="ctl"><label for="c-algo">Advantage <span class="live">live</span></label>
-    <select id="c-algo"><option value="grpo">GRPO: reward minus group mean, divided by std</option><option value="baseline">Mean baseline: reward minus group mean</option><option value="reinforce">REINFORCE: raw reward, no baseline</option></select></div>
-  <div class="ctl"><label for="c-rlSteps">RL steps per run <output id="o-rlSteps"></output></label><input id="c-rlSteps" type="range" min="50" max="1000" step="50"></div>
-  <div class="ctl"><label for="c-lr">Learning rate <output id="o-lr"></output><span class="live">live</span></label><input id="c-lr" type="range" min="-3" max="-1.3" step="0.05"></div>
-  <div class="ctl"><label for="c-G">Samples per prompt, G <output id="o-G"></output><span class="live">live</span></label><input id="c-G" type="range" min="2" max="32" step="1"></div>
-  <div class="ctl"><label for="c-B">Prompts per batch, B <output id="o-B"></output><span class="live">live</span></label><input id="c-B" type="range" min="4" max="64" step="4"></div>
+    <select id="c-algo"><option value="grpo">GRPO (group average, scaled)</option><option value="baseline">Mean baseline (group average)</option><option value="reinforce">REINFORCE (raw reward)</option></select><p class="hint">How each guess is judged: compared with the average of the model’s other guesses for the same pair, or just by its raw reward.</p></div>
+  <div class="ctl"><label for="c-rlSteps">RL steps per run <output id="o-rlSteps"></output></label><input id="c-rlSteps" type="range" min="50" max="1000" step="50"><p class="hint">How many learning updates the RL step runs.</p></div>
+  <div class="ctl"><label for="c-lr">Learning rate <output id="o-lr"></output><span class="live">live</span></label><input id="c-lr" type="range" min="-3" max="-1.3" step="0.05"><p class="hint">The size of each update. Too high is unstable, too low is slow.</p></div>
+  <div class="ctl"><label for="c-G">Guesses per pair, G <output id="o-G"></output><span class="live">live</span></label><input id="c-G" type="range" min="2" max="32" step="1"><p class="hint">How many answers the model guesses for each pair in one update.</p></div>
+  <div class="ctl"><label for="c-B">Pairs per update, B <output id="o-B"></output><span class="live">live</span></label><input id="c-B" type="range" min="4" max="64" step="4"><p class="hint">How many pairs it practises on in one update.</p></div>
   <div class="ctl"><label for="c-betaH">Entropy coefficient <output id="o-betaH"></output><span class="live">live</span></label><input id="c-betaH" type="range" min="-0.2" max="0.5" step="0.01"><p class="hint">Above 0 rewards randomness. Below 0 minimizes entropy.</p></div>
-  <div class="ctl"><label for="c-betaKL">KL coefficient <output id="o-betaKL"></output><span class="live">live</span></label><input id="c-betaKL" type="range" min="0" max="2" step="0.05"><p class="hint">Pulls the policy back toward the warm-up policy.</p></div>
-  <div class="ctl"><label for="c-T">Temperature <output id="o-T"></output><span class="live">live</span></label><input id="c-T" type="range" min="0.5" max="2" step="0.05"></div>
+  <div class="ctl"><label for="c-betaKL">KL coefficient <output id="o-betaKL"></output><span class="live">live</span></label><input id="c-betaKL" type="range" min="0" max="2" step="0.05"><p class="hint">A leash: pulls the model back toward where it was after warm-up.</p></div>
+  <div class="ctl"><label for="c-T">Temperature <output id="o-T"></output><span class="live">live</span></label><input id="c-T" type="range" min="0.5" max="2" step="0.05"><p class="hint">How random its guesses are. Higher is more random.</p></div>
 </details>
 </aside>
 
@@ -155,13 +155,13 @@ button,select,input,textarea{font:inherit;color:inherit}
 .gloss dd{margin:0;color:var(--ink2)}
 </style>
 <h2>Start here: what is this page showing?</h2>
-<p class="sub" style="margin:0">Read this box first (about a minute), then press the buttons in &ldquo;Try this&rdquo;.</p>
+<p class="sub" style="margin:0">Read this box first (about a minute), then press the buttons in &ldquo;Try this&rdquo;. The page opens on one finished run so you can see what a result looks like. Press any button to train again.</p>
 <div class="intro-grid">
   <div>
     <h3>The task, in plain words</h3>
     <p>Every question is a pair of codes, <b>a</b> and <b>b</b>. Two secret rules translate them: <b>Rule 1</b> turns <b>a</b> into a new code and <b>Rule 2</b> turns <b>b</b> into a new code. The correct answer is the two new codes together. The model is never shown the rules. It has to work them out from examples and feedback.</p>
     <p class="example" id="ex-live"></p>
-    <details><summary>Show the secret rules for this run</summary><div class="rules" id="ex-rules"></div></details>
+    <details><summary>Show the secret rules (they change with the seed)</summary><p class="note" style="margin:8px 0 0;font-size:12.5px;color:var(--ink2)">The seed and the task settings fix the rules, so the same settings always give the same rules. Change the seed, the number of values or the number of outputs and you get new rules and a new split of pairs. During one run they never change.</p><div class="rules" id="ex-rules"></div></details>
   </div>
   <div>
     <h3>What happens, in three steps</h3>
@@ -170,7 +170,7 @@ button,select,input,textarea{font:inherit;color:inherit}
       <li><i class="mk" style="border-color:var(--s2) transparent transparent transparent"></i><div><b>2. Reinforcement learning: told only right or wrong</b><span class="d" id="st-2"></span></div></li>
       <li><i class="mk" style="border-color:var(--s7) transparent transparent transparent"></i><div><b>3. Exam: pairs it has never seen</b><span class="d" id="st-3"></span></div></li>
     </ol>
-    <p class="note" style="font-size:12.5px;color:var(--ink2);margin:8px 0 0">The small corner marks in the Policy map below use the same three colors, so you can see which pairs belong to which step.</p>
+    <p class="note" style="font-size:12.5px;color:var(--ink2);margin:8px 0 0">The small corner marks in the map of every pair below use the same three colors, so you can see which pairs belong to which step.</p>
   </div>
 </div>
 <div class="try">
@@ -186,6 +186,8 @@ button,select,input,textarea{font:inherit;color:inherit}
 </div>
 <details class="gloss"><summary>Plain-English glossary</summary>
 <dl>
+  <dt>Pair</dt><dd>One question: a value of a together with a value of b.</dd>
+  <dt>Policy</dt><dd>The model. In reinforcement learning, the thing that chooses answers is called the policy.</dd>
   <dt>Held-out</dt><dd>Pairs kept back for the exam. The model never trains on them, so scoring well means it really learned the two rules.</dd>
   <dt>Accuracy</dt><dd>On average, how much probability the model puts on the correct answer.</dd>
   <dt>Entropy</dt><dd>How unsure the model is. Zero means it always gives the same answer. Higher means it spreads its guesses.</dd>
@@ -267,22 +269,22 @@ canvas.ch{width:100%;height:230px;display:block;touch-action:pan-y}
 .legend i.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:2px}
 </style>
 <div class="charts">
-  <div class="card"><h2>Accuracy</h2><p class="sub">Chance an answer sampled from the policy is correct, averaged over each prompt group.</p>
+  <div class="card"><h2>Accuracy</h2><p class="sub">Chance that an answer the model guesses is correct, averaged over each group of pairs. A score of 0.9 means it puts about 90% of its probability on the right answer.</p>
     <p class="watch"><b>What to watch:</b> the blue line, your exam score on pairs it never practised. Orange is the practice pairs and the dashed line is the warm-up pairs. Higher is better.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-acc" role="img" aria-label="Accuracy over training steps"></canvas></div><div class="legend" id="lg-acc"></div></div>
-  <div class="card"><h2>Entropy</h2><p class="sub">How spread out the policy is, in nats. The dashed line is a uniform guess over every answer.</p>
+  <div class="card"><h2>Entropy</h2><p class="sub">How spread out the model’s guesses are, in nats (a unit; only whether it goes up or down matters). The dashed line is a completely random guess over every answer.</p>
     <p class="watch"><b>What to watch:</b> how fast the lines fall. Near zero means the model always gives one answer, which is good if it is right and risky if it is not.</p>
-    <div class="chart-wrap"><canvas class="ch" id="ch-ent" role="img" aria-label="Policy entropy over training steps"></canvas></div><div class="legend" id="lg-ent"></div></div>
-  <div class="card"><h2>pass@k on held-out prompts</h2><p class="sub">Chance that at least one of k samples is right. The gap between pass@1 and pass@32 is how much the policy still hedges.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-ent" role="img" aria-label="Model entropy over training steps"></canvas></div><div class="legend" id="lg-ent"></div></div>
+  <div class="card"><h2>pass@k on held-out pairs</h2><p class="sub">Chance that at least one of k samples is right. The gap between pass@1 and pass@32 is how much the model still hedges.</p>
     <p class="watch"><b>What to watch:</b> how far each line climbs to the right. A line that is low at k=1 but high at k=32 means the model often knows the answer but does not pick it first.</p>
-    <div class="chart-wrap"><canvas class="ch" id="ch-pk" role="img" aria-label="pass at k on held-out prompts"></canvas></div><div class="legend" id="lg-pk"></div></div>
-  <div class="card"><h2>Reward quality and failure signals</h2><p class="sub">With a label-free reward, check how often the reward agrees with the truth, and how often the policy is confidently wrong.</p>
+    <div class="chart-wrap"><canvas class="ch" id="ch-pk" role="img" aria-label="pass at k on held-out pairs"></canvas></div><div class="legend" id="lg-pk"></div></div>
+  <div class="card"><h2>Reward quality and failure signals</h2><p class="sub">With a label-free reward, check how often the reward agrees with the truth, and how often the model is confidently wrong.</p>
     <p class="watch"><b>What to watch:</b> the red line. It should stay near zero. When it rises, the model is sure of answers that are wrong. The purple line only matters for the label-free reward.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-sig" role="img" aria-label="Reward agreement and confidently wrong rate"></canvas></div><div class="legend" id="lg-sig"></div></div>
 </div>
 </section>
 
-<section class="card" aria-label="Policy map and network inspector">
+<section class="card" aria-label="Map of every pair and network inspector">
 <style>
 .map{display:grid;grid-template-columns:minmax(260px,430px) minmax(0,1fr);gap:20px;align-items:start}
 @media (max-width:1180px){.map{grid-template-columns:minmax(0,1fr)}}
@@ -303,15 +305,15 @@ canvas.mini{width:100%;display:block}
 .chip.ok{border-color:var(--good);color:var(--good)} .chip.no{color:var(--ink2)} .chip.maj{background:var(--wash)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 </style>
-<h2>Policy map</h2>
+<h2>Map of every pair</h2>
 <p class="sub">Every question in the task is one square: a runs down the side and b runs across the top. Darker blue means the model is more likely to answer that pair correctly right now. Click a square to inspect that question, sample from the model and look inside the network.</p>
 <div class="map">
   <div>
     <div class="map-tools">
       <label for="gridmode">Color by <select id="gridmode"><option value="pcorrect">Chance of a correct answer</option><option value="entropy">Entropy</option><option value="argmax">Best guess right or wrong</option></select></label>
-      <label for="fade"><input type="checkbox" id="fade"> Fade prompts it trained on</label>
+      <label for="fade"><input type="checkbox" id="fade"> Fade pairs it trained on</label>
     </div>
-    <canvas id="grid" role="img" aria-label="Policy map of all prompts"></canvas>
+    <canvas id="grid" role="img" aria-label="Map of every pair"></canvas>
     <div class="key" id="gridkey"></div>
   </div>
   <div class="ins" id="inspector">
@@ -320,18 +322,23 @@ canvas.mini{width:100%;display:block}
     <div class="cap">Probability of each answer</div>
     <canvas class="mini" id="ins-dist" height="120"></canvas>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
-      <button class="btn" id="b-roll" type="button">Sample from the policy</button>
+      <button class="btn" id="b-roll" type="button">Sample from the model</button>
       <span style="font-size:12px;color:var(--ink2)" id="roll-note"></span>
     </div>
     <div class="chips" id="ins-chips"></div>
-    <div class="cap">Inside the network for this prompt: input, hidden activations, output logits</div>
-    <canvas class="mini" id="ins-net" height="96"></canvas>
+    <div class="cap">How well the model applies each rule on held-out pairs. Tall bars are good.</div>
     <div class="two">
-      <div><div class="cap">Skill 1 on held-out prompts, by a-value</div><canvas class="mini" id="sk-a" height="56"></canvas></div>
-      <div><div class="cap">Skill 2 on held-out prompts, by b-value</div><canvas class="mini" id="sk-b" height="56"></canvas></div>
+      <div><div class="cap">Rule 1, for each value of a</div><canvas class="mini" id="sk-a" height="56"></canvas></div>
+      <div><div class="cap">Rule 2, for each value of b</div><canvas class="mini" id="sk-b" height="56"></canvas></div>
     </div>
-    <div class="cap">Input weights. Rows are hidden units, columns are a-values then b-values.</div>
-    <canvas class="mini" id="ins-w1" height="120"></canvas>
+    <details id="adv" style="margin-top:12px">
+      <summary style="cursor:pointer;color:var(--accent);font-weight:500;font-size:13px">Advanced: look inside the network</summary>
+      <p class="note" style="font-size:12.5px;color:var(--ink2);margin:8px 0 0;max-width:70ch">For the selected pair. <b>input</b> shows which values of a and b were given (white squares). <b>hidden</b> is what the network&rsquo;s middle layer does with them. <b>logits</b> is its raw score for each possible answer. Blue means positive and red means negative.</p>
+      <div class="cap">Input, hidden activations and output scores</div>
+      <canvas class="mini" id="ins-net" height="96"></canvas>
+      <div class="cap">Input weights. Rows are hidden units, columns are a-values then b-values.</div>
+      <canvas class="mini" id="ins-w1" height="120"></canvas>
+    </details>
   </div>
 </div>
 </section>
@@ -351,6 +358,7 @@ table.runs td.n{font-family:var(--mono)}
 </style>
 <h2>Runs</h2>
 <p class="sub">Save a run to overlay it on the charts. A 5-seed run varies the task split and the initialization, then draws the mean with a band for one standard deviation. Import curves from your own PyTorch experiments to plot them here.</p>
+<p class="sub"><b>Two sources of runs.</b> Runs marked PyTorch were loaded when the page opened. They come from the separate PyTorch script (a harder setup, 5 seeds each). Runs you save here come from this browser version, so compare their shapes, not their exact numbers.</p>
 <div class="runs-actions">
   <button class="btn" id="b-save" type="button">Save current run</button>
   <button class="btn primary" id="b-seeds" type="button">Run 5 seeds and save</button>
@@ -374,19 +382,19 @@ table.runs td.n{font-family:var(--mono)}
 <h2>How it works</h2>
 <div class="notes">
 <details><summary>What is being trained</summary>
-<p>A policy network with one hidden layer (tanh) reads a one-hot encoding of a and b and outputs logits over Q&times;Q possible answers. The policy is the softmax of the logits divided by the temperature. The correct answer for a prompt is the pair (f(a), g(b)), where f is Rule 1 and g is Rule 2, two fixed random lookup tables the network has to discover.</p>
-<p>Prompts split three ways. Warm-up prompts have labels and are used for supervised training. RL prompts only provide a reward. Held-out prompts are never trained on, and every accuracy on that group measures whether the two skills combine in pairs the policy never saw.</p></details>
+<p>The model (called the <b>policy</b> in reinforcement learning) is a network with one hidden layer (tanh). It reads a one-hot encoding of a and b and outputs logits, a score for each of the Q&times;Q possible answers. Its guesses are the softmax of the logits divided by the temperature. The correct answer for a pair is (f(a), g(b)), where f is Rule 1 and g is Rule 2, two fixed random lookup tables the network has to discover.</p>
+<p>Pairs split three ways. Warm-up pairs come with answers and are used for supervised training. RL pairs only provide a reward. Held-out pairs are never trained on, and every accuracy on that group measures whether the two rules combine in pairs the model never saw.</p></details>
 <details><summary>One RL step</summary>
-<ol><li>Sample B prompts from the RL group and G answers per prompt from the current policy.</li>
+<ol><li>Sample B pairs from the RL group and G guesses per pair from the current model.</li>
 <li>Score each answer. A verifiable reward is 1 for a correct answer. The label-free reward is 1 when the answer equals the most common answer in its group of G, so no label is read.</li>
 <li>Turn rewards into advantages: GRPO uses (reward &minus; group mean) / group std, the baseline option drops the division, and REINFORCE uses the raw reward.</li>
-<li>Take a policy-gradient step on &minus;advantage &times; log-probability, plus an entropy bonus (coefficient &times; entropy) and a KL penalty toward the warm-up policy. The optimizer is Adam.</li></ol>
+<li>Take a policy-gradient step on &minus;advantage &times; log-probability, plus an entropy bonus (coefficient &times; entropy) and a KL penalty toward the warm-up model. The optimizer is Adam.</li></ol>
 <p>Each batch makes one update, so the PPO probability-ratio clip would never trigger. It is left out.</p></details>
 <details><summary>What is exact and what is sampled</summary>
 <p>The answer vocabulary is small, so accuracy (the mean probability of the correct answer), entropy, KL and pass@k = 1 &minus; (1 &minus; p)<sup>k</sup> are computed exactly from the probabilities, not estimated from samples. The reward used for training is sampled, as in real RLHF.</p>
 <p>The same loop appears in LLM post-training libraries such as verl and TRL. They sample whole token sequences, score them with a verifier or reward model, and apply the same kinds of advantage, entropy and KL terms.</p></details>
 <details><summary>Limits</summary>
-<p>This is a single-step policy on a toy task. Held-out prompts share skills with training prompts, so the generalization measured here is compositional, not out-of-domain. Single runs are noisy, so use the 5-seed button before drawing a conclusion.</p></details>
+<p>This is a single-step model on a toy task. Held-out pairs use the same two rules as the training pairs, so the generalization measured here is compositional, not out-of-domain. Single runs are noisy, so use the 5-seed button before drawing a conclusion.</p></details>
 <details><summary>JSON format for importing your own runs</summary>
 <pre>{ "runs": [ {
   "name": "GRPO, entropy 0.1 (PyTorch)",
