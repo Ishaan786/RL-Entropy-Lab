@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RL entropy lab</title>
-<meta name="claude:search" content="An interactive reinforcement-learning lab that trains a tiny policy network in the browser on a compositional task. Controls for reward type, GRPO or REINFORCE, entropy bonus, KL penalty and temperature; live charts of held-out accuracy, entropy, pass@k and reward quality, a policy map of every prompt, a network inspector, 5-seed runs and JSON import. Looks like a cool-grey instrument panel with blue and orange data colors. Also called an RLHF or RLVR playground.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -45,13 +44,16 @@ button,select,input,textarea{font:inherit;color:inherit}
 <style>
 .top{max-width:1500px;margin:0 auto;padding:22px 16px 14px;display:flex;gap:24px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
 .top h1{margin:0;font:600 26px/1.15 var(--font);letter-spacing:-.01em}
-.top p{margin:6px 0 0;max-width:64ch;color:var(--ink2)}
+.top p{margin:6px 0 0;max-width:70ch;color:var(--ink2)}
+.top p.lead{color:var(--ink);font-size:15px}
+.top p.tech{font-size:12.5px}
 .top .tag{font:500 12px var(--mono);color:var(--ink2);border:1px solid var(--rule);border-radius:999px;padding:4px 10px;background:var(--panel)}
 </style>
 <header class="top">
   <div>
     <h1>RL entropy lab</h1>
-    <p>Train a small policy with reinforcement learning, live in this tab. Change the reward, the entropy term and the KL leash, then watch accuracy on unseen prompts, entropy and pass@k respond.</p>
+    <p class="lead">Can a model that is only told &ldquo;right&rdquo; or &ldquo;wrong&rdquo; still answer combinations it never practised, and does keeping it a little uncertain while it learns help? This page trains a small model live in your browser so you can test that yourself.</p>
+    <p class="tech">In technical terms: how the reward type, the entropy coefficient and the KL penalty affect held-out compositional generalization under reinforcement learning with verifiable rewards.</p>
   </div>
   <span class="tag" id="runtag">numbers from real training, computed in your browser</span>
 </header>
@@ -63,7 +65,8 @@ button,select,input,textarea{font:inherit;color:inherit}
 .card{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;min-width:0}
 .card h2{margin:0 0 2px;font:600 15px/1.3 var(--font)}
 .card .sub{margin:0 0 10px;color:var(--ink2);font-size:13px;max-width:78ch}
-@media (max-width:980px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none}}
+.card .watch{margin:-4px 0 10px;font-size:13px;max-width:78ch}
+@media (max-width:980px){.shell{grid-template-columns:minmax(0,1fr)}.rail{position:static;max-height:none;order:2}.stage{order:1}}
 </style>
 <div class="shell">
 
@@ -86,7 +89,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 </style>
 <details>
   <summary>1 Task</summary>
-  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">A prompt is a pair (a, b). Two hidden skills map it to an answer: the first part depends only on a, the second only on b. Changing these resets the run.</p>
+  <p class="hint" style="margin:8px 0 0;font-size:12px;color:var(--ink2)">Each question is a pair of codes (a, b). Rule 1 translates a and Rule 2 translates b, and the answer is both translations. Changing these resets the run.</p>
   <div class="ctl"><label for="c-A">Values per factor <output id="o-A"></output></label><input id="c-A" type="range" min="6" max="20" step="1"></div>
   <div class="ctl"><label for="c-Q">Outputs per skill <output id="o-Q"></output></label><input id="c-Q" type="range" min="3" max="6" step="1"><p class="hint" id="h-Q"></p></div>
   <div class="ctl"><label for="c-sftFrac">Labelled warm-up prompts <output id="o-sftFrac"></output></label><input id="c-sftFrac" type="range" min="10" max="60" step="5"></div>
@@ -121,6 +124,79 @@ button,select,input,textarea{font:inherit;color:inherit}
 </aside>
 
 <main class="stage">
+
+<section class="card intro" id="intro" aria-label="Start here">
+<style>
+.intro h2{font-size:17px;margin:0 0 4px}
+.intro h3{margin:0 0 6px;font:600 13px var(--font);color:var(--ink2);text-transform:uppercase;letter-spacing:.02em}
+.intro p{margin:0 0 8px;max-width:72ch}
+.intro-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px;margin-top:10px}
+@media (max-width:900px){.intro-grid{grid-template-columns:minmax(0,1fr)}}
+.example{padding:9px 12px;border-radius:8px;background:var(--wash);font-size:13px}
+.example b{font-weight:600}
+.intro details{margin:8px 0 0}
+.intro summary{cursor:pointer;color:var(--accent);font-weight:500;font-size:13px}
+.rules{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:8px 0 0;font:400 12px/1.6 var(--mono);color:var(--ink2)}
+.rules b{color:var(--ink);font-weight:500}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;padding:8px 10px;border:1px solid var(--rule);border-radius:8px}
+.steps .mk{width:0;height:0;border-style:solid;border-width:16px 16px 0 0;margin-top:2px}
+.steps b{display:block;font-weight:600;font-size:13px}
+.steps span.d{display:block;color:var(--ink2);font-size:12.5px}
+.try{margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+.try .note{font-size:12.5px;color:var(--ink2);margin:8px 0 0;max-width:86ch}
+.try p{margin:0 0 6px}
+.try p.row{margin:0 0 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.try .result{font-size:13px;padding:0;margin:0 0 6px}
+.try .result:not(:empty){padding:9px 12px;border-radius:8px;background:var(--wash);margin:0 0 10px}
+.gloss{margin-top:10px}
+.gloss dl{margin:8px 0 0;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;font-size:13px}
+.gloss dt{font-weight:600}
+.gloss dd{margin:0;color:var(--ink2)}
+</style>
+<h2>Start here: what is this page showing?</h2>
+<p class="sub" style="margin:0">Read this box first (about a minute), then press the buttons in &ldquo;Try this&rdquo;.</p>
+<div class="intro-grid">
+  <div>
+    <h3>The task, in plain words</h3>
+    <p>Every question is a pair of codes, <b>a</b> and <b>b</b>. Two secret rules translate them: <b>Rule 1</b> turns <b>a</b> into a new code and <b>Rule 2</b> turns <b>b</b> into a new code. The correct answer is the two new codes together. The model is never shown the rules. It has to work them out from examples and feedback.</p>
+    <p class="example" id="ex-live"></p>
+    <details><summary>Show the secret rules for this run</summary><div class="rules" id="ex-rules"></div></details>
+  </div>
+  <div>
+    <h3>What happens, in three steps</h3>
+    <ol class="steps">
+      <li><i class="mk" style="border-color:var(--ink) transparent transparent transparent"></i><div><b>1. Warm-up: shown the answers</b><span class="d" id="st-1"></span></div></li>
+      <li><i class="mk" style="border-color:var(--s2) transparent transparent transparent"></i><div><b>2. Reinforcement learning: told only right or wrong</b><span class="d" id="st-2"></span></div></li>
+      <li><i class="mk" style="border-color:var(--s7) transparent transparent transparent"></i><div><b>3. Exam: pairs it has never seen</b><span class="d" id="st-3"></span></div></li>
+    </ol>
+    <p class="note" style="font-size:12.5px;color:var(--ink2);margin:8px 0 0">The small corner marks in the Policy map below use the same three colors, so you can see which pairs belong to which step.</p>
+  </div>
+</div>
+<div class="try">
+  <h3>Try this</h3>
+  <p><b>1. Quick look.</b> One training run, a few seconds. Watch the charts fill in live. One run is noisy, and on the default setting all three can end with the same score, so this is only for getting a feel.</p>
+  <p class="row"><button class="btn" type="button" id="t-base">Run the baseline</button>
+    <button class="btn" type="button" id="t-bonus">Run with the uncertainty bonus</button>
+    <button class="btn" type="button" id="t-min">Run the opposite (push to commit)</button></p>
+  <p><b>2. Fair test.</b> Runs the baseline and then the uncertainty bonus, each on 5 different random seeds, and compares the averages. This is the comparison to trust.</p>
+  <p class="row"><button class="btn primary" type="button" id="t-cmp">Fair test: baseline vs uncertainty bonus</button> <span class="note" id="cmp-state" style="margin:0"></span></p>
+  <p class="result" id="cmp-out" aria-live="polite"></p>
+  <p class="note"><b>How to read it.</b> &ldquo;Held-out accuracy&rdquo; is the exam score on pairs the model never practised. The uncertainty bonus is a small reward for staying a little unsure. Pushing the other way (the third button) tends to make the model overconfident: the &ldquo;Confidently wrong&rdquo; box rises above zero in some runs. The pale saved curves on the charts come from a separate, harder PyTorch version of the experiment (5 seeds each, see the README), so compare their shapes, not their exact numbers.</p>
+</div>
+<details class="gloss"><summary>Plain-English glossary</summary>
+<dl>
+  <dt>Held-out</dt><dd>Pairs kept back for the exam. The model never trains on them, so scoring well means it really learned the two rules.</dd>
+  <dt>Accuracy</dt><dd>On average, how much probability the model puts on the correct answer.</dd>
+  <dt>Entropy</dt><dd>How unsure the model is. Zero means it always gives the same answer. Higher means it spreads its guesses.</dd>
+  <dt>Entropy bonus</dt><dd>A small reward for staying unsure, so the model doesn&rsquo;t lock onto an answer too early. A negative value does the opposite.</dd>
+  <dt>Confidently wrong</dt><dd>The model&rsquo;s top guess is wrong, yet it gives that guess more than 80% probability.</dd>
+  <dt>KL (drift)</dt><dd>How far the model has moved from where it was after warm-up. The KL coefficient is a leash that limits this.</dd>
+  <dt>pass@k</dt><dd>The chance that at least one of k guesses is right.</dd>
+  <dt>Label-free reward</dt><dd>No answer checker. The model rewards itself for matching its own most common answer, which can reinforce its own mistakes.</dd>
+  <dt>GRPO</dt><dd>The learning rule used: each answer is compared with the average of the other answers to the same question, and better-than-average answers are made more likely.</dd>
+</dl></details>
+</section>
 
 <section class="card" aria-label="Run controls">
 <style>
@@ -170,7 +246,8 @@ button,select,input,textarea{font:inherit;color:inherit}
 @media (min-width:640px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:1300px){.tiles{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .tile{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 14px;min-width:0}
-.tile .k{font-size:12px;color:var(--ink2);font-weight:500}
+.tile .k{font-size:12px;color:var(--ink);font-weight:600;min-height:32px;line-height:1.3}
+.tile .s{font-size:11px;color:var(--ink2);line-height:1.3;min-height:44px}
 .tile .v{font:500 24px/1.2 var(--mono);margin-top:2px;font-variant-numeric:tabular-nums}
 .tile .d{font:400 12px var(--mono);color:var(--ink2);min-height:18px}
 .tile .d.up{color:var(--good)} .tile .d.down{color:var(--bad)}
@@ -191,12 +268,16 @@ canvas.ch{width:100%;height:230px;display:block;touch-action:pan-y}
 </style>
 <div class="charts">
   <div class="card"><h2>Accuracy</h2><p class="sub">Chance an answer sampled from the policy is correct, averaged over each prompt group.</p>
+    <p class="watch"><b>What to watch:</b> the blue line, your exam score on pairs it never practised. Orange is the practice pairs and the dashed line is the warm-up pairs. Higher is better.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-acc" role="img" aria-label="Accuracy over training steps"></canvas></div><div class="legend" id="lg-acc"></div></div>
   <div class="card"><h2>Entropy</h2><p class="sub">How spread out the policy is, in nats. The dashed line is a uniform guess over every answer.</p>
+    <p class="watch"><b>What to watch:</b> how fast the lines fall. Near zero means the model always gives one answer, which is good if it is right and risky if it is not.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-ent" role="img" aria-label="Policy entropy over training steps"></canvas></div><div class="legend" id="lg-ent"></div></div>
   <div class="card"><h2>pass@k on held-out prompts</h2><p class="sub">Chance that at least one of k samples is right. The gap between pass@1 and pass@32 is how much the policy still hedges.</p>
+    <p class="watch"><b>What to watch:</b> how far each line climbs to the right. A line that is low at k=1 but high at k=32 means the model often knows the answer but does not pick it first.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-pk" role="img" aria-label="pass at k on held-out prompts"></canvas></div><div class="legend" id="lg-pk"></div></div>
   <div class="card"><h2>Reward quality and failure signals</h2><p class="sub">With a label-free reward, check how often the reward agrees with the truth, and how often the policy is confidently wrong.</p>
+    <p class="watch"><b>What to watch:</b> the red line. It should stay near zero. When it rises, the model is sure of answers that are wrong. The purple line only matters for the label-free reward.</p>
     <div class="chart-wrap"><canvas class="ch" id="ch-sig" role="img" aria-label="Reward agreement and confidently wrong rate"></canvas></div><div class="legend" id="lg-sig"></div></div>
 </div>
 </section>
@@ -223,7 +304,7 @@ canvas.mini{width:100%;display:block}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 </style>
 <h2>Policy map</h2>
-<p class="sub">Every prompt in the task, colored by what the policy does with it right now. Click a cell to inspect that prompt, sample from the policy and look inside the network.</p>
+<p class="sub">Every question in the task is one square: a runs down the side and b runs across the top. Darker blue means the model is more likely to answer that pair correctly right now. Click a square to inspect that question, sample from the model and look inside the network.</p>
 <div class="map">
   <div>
     <div class="map-tools">
@@ -293,7 +374,7 @@ table.runs td.n{font-family:var(--mono)}
 <h2>How it works</h2>
 <div class="notes">
 <details><summary>What is being trained</summary>
-<p>A policy network with one hidden layer (tanh) reads a one-hot encoding of a and b and outputs logits over Q&times;Q possible answers. The policy is the softmax of the logits divided by the temperature. The correct answer for a prompt is the pair (f(a), g(b)), where f and g are fixed random maps the network has to discover.</p>
+<p>A policy network with one hidden layer (tanh) reads a one-hot encoding of a and b and outputs logits over Q&times;Q possible answers. The policy is the softmax of the logits divided by the temperature. The correct answer for a prompt is the pair (f(a), g(b)), where f is Rule 1 and g is Rule 2, two fixed random lookup tables the network has to discover.</p>
 <p>Prompts split three ways. Warm-up prompts have labels and are used for supervised training. RL prompts only provide a reward. Held-out prompts are never trained on, and every accuracy on that group measures whether the two skills combine in pairs the policy never saw.</p></details>
 <details><summary>One RL step</summary>
 <ol><li>Sample B prompts from the RL group and G answers per prompt from the current policy.</li>

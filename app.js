@@ -38,6 +38,63 @@
     queue = []; paused = false; lastExtra = null; warm = null; warmPassK = null; rollState = null; presetName = '';
     selected = lab.sets.test.length ? lab.sets.test[0] : 0;
     dirty = true;
+    drawIntro();
+  }
+
+  /* ---------------- plain-language intro ---------------- */
+  function drawIntro() {
+    if (!$('ex-live') || !lab) return;
+    const id = lab.sets.test.length ? lab.sets.test[0] : (lab.sets.rl.length ? lab.sets.rl[0] : 0);
+    const av = lab.A_[id], bv = lab.Bv[id];
+    const kind = lab.sets.test.length ? ' This is one of the pairs kept back for the exam, so the model never trains on it.' : '';
+    $('ex-live').innerHTML = '<b>Example from this run.</b> The pair is (a = ' + av + ', b = ' + bv + '). Rule 1 turns ' + av + ' into ' + lab.f[av] +
+      ' and Rule 2 turns ' + bv + ' into ' + lab.g[bv] + ', so the correct answer is <b>' + lab.f[av] + '\u00b7' + lab.g[bv] + '</b>.' + kind;
+    const list = m => m.map((v, i) => i + '\u2192' + v).join('  ');
+    $('ex-rules').innerHTML = '<b>Rule 1</b><span>' + list(lab.f) + '</span><b>Rule 2</b><span>' + list(lab.g) + '</span>';
+    const N = cfg.A * cfg.A;
+    $('st-1').textContent = 'The model sees the right answer for ' + lab.sets.sft.length + ' of the ' + N + ' pairs and learns from them, like studying with an answer key.';
+    $('st-2').textContent = 'On another ' + lab.sets.rl.length + ' pairs it guesses, gets a 1 for right or a 0 for wrong, and repeats what worked. No answer key.';
+    $('st-3').textContent = 'The remaining ' + lab.sets.test.length + ' pairs are never used for training. Its score on them shows whether it learned the two rules and can combine them.';
+  }
+  const go = i => { const el = document.querySelector('#presets .preset[data-i="' + i + '"]'); if (el) el.click(); };
+  function wireIntro() {
+    $('t-base').onclick = () => go(0);
+    $('t-bonus').onclick = () => go(2);
+    $('t-min').onclick = () => go(1);
+    $('t-cmp').onclick = fairTest;
+  }
+  async function fairTest() {
+    if (busy) return;
+    const state = $('cmp-state'), out = $('cmp-out'), btn = $('t-cmp');
+    saved = saved.filter(r => !r.cmp);
+    if (saved.length > MAX_RUNS - 2) {
+      out.textContent = 'This test needs two free rows in the Runs table. Press Clear runs at the bottom of the page and try again.';
+      drawRuns(); dirty = true; return;
+    }
+    btn.disabled = true; out.textContent = ''; drawRuns();
+    const jobs = [[0, 'Baseline, 5 seeds (this page)'], [2, 'Uncertainty bonus +0.3, 5 seeds (this page)']], made = [];
+    for (const [i, label] of jobs) {
+      state.textContent = 'Running: ' + label + '. About ' + (made.length ? 'halfway done' : 'a few seconds per seed') + '.';
+      applyPreset(i);
+      const ok = await runSeeds(5, label);
+      if (!ok) break;
+      saved[saved.length - 1].cmp = true; made.push(saved[saved.length - 1]);
+    }
+    btn.disabled = false; state.textContent = '';
+    if (made.length === 2) {
+      const last = arr => arr[arr.length - 1];
+      const A = made[0], B = made[1];
+      const accA = last(A.m.acc_test), accB = last(B.m.acc_test), sdA = last(A.sd.acc_test), sdB = last(B.sd.acc_test);
+      const cwA = last(A.m.conf_wrong_test), cwB = last(B.m.conf_wrong_test);
+      const diff = accB - accA, spread = Math.max(sdA, sdB);
+      const verdict = Math.abs(diff) < 0.5 * spread ? 'That difference is smaller than the seed-to-seed spread, so there is no clear effect here.'
+        : Math.abs(diff) < 1.5 * spread ? 'That difference is about the size of the seed-to-seed spread, so treat it as a hint, not a proof.'
+        : 'That difference is larger than the seed-to-seed spread.';
+      out.innerHTML = '<b>Result over 5 seeds</b> (mean \u00b1 one standard deviation). Held-out accuracy: baseline <b>' + f2(accA) + ' \u00b1 ' + f2(sdA) +
+        '</b>, uncertainty bonus <b>' + f2(accB) + ' \u00b1 ' + f2(sdB) + '</b>. Confidently wrong: baseline <b>' + f2(cwA) + '</b>, bonus <b>' + f2(cwB) + '</b>. ' + verdict +
+        ' Both runs are now in the Runs table and drawn on the charts.';
+      go(2);
+    } else if (!out.textContent) out.textContent = 'The test stopped early. See the message under the Runs table.';
   }
 
   /* ---------------- theme helpers ---------------- */
@@ -178,9 +235,9 @@
     $('status').textContent = (presetName ? presetName + '. ' : '') + 'Step ' + lab.step + ' (warm-up ' + lab.sftSteps + ', RL ' + lab.rlSteps + '). ' +
       (running ? (paused ? 'Paused with ' : 'Running ' + (job.phase === 'sft' ? 'warm-up' : 'RL') + ', ') + left + ' steps left.' : 'Idle.');
     const ph = [
-      ['1 Task', 'done'],
-      ['2 Warm-up' + (lab.sftSteps ? ' \u00b7 ' + lab.sftSteps + ' steps' : ''), job && job.phase === 'sft' ? 'on' : lab.sftSteps && lab.phase !== 'init' ? 'done' : ''],
-      ['3 RL' + (lab.rlSteps ? ' \u00b7 ' + lab.rlSteps + ' steps' : ''), job && job.phase === 'rl' ? 'on' : lab.rlSteps ? 'done' : ''],
+      ['1 The task', 'done'],
+      ['2 Warm-up: shown answers' + (lab.sftSteps ? ' \u00b7 ' + lab.sftSteps + ' steps' : ''), job && job.phase === 'sft' ? 'on' : lab.sftSteps && lab.phase !== 'init' ? 'done' : ''],
+      ['3 RL: right or wrong only' + (lab.rlSteps ? ' \u00b7 ' + lab.rlSteps + ' steps' : ''), job && job.phase === 'rl' ? 'on' : lab.rlSteps ? 'done' : ''],
     ];
     $('phases').innerHTML = ph.map(p => '<div class="phase ' + p[1] + '">' + p[0] + '</div>').join('');
   }
@@ -190,16 +247,16 @@
     const kl = lab.klToRef(probs);
     const inRL = lab.phase === 'rl' && warm;
     const T = [
-      { k: 'Held-out accuracy', v: st.test.acc, d: inRL ? st.test.acc - warm.test.acc : null, good: 1, bar: st.test.acc },
-      { k: 'Accuracy on RL prompts', v: st.rl.acc, d: inRL ? st.rl.acc - warm.rl.acc : null, good: 1, bar: st.rl.acc },
-      { k: 'Held-out entropy (nats)', v: st.test.ent, d: inRL ? st.test.ent - warm.test.ent : null, good: 0 },
-      { k: 'Held-out pass@8', v: st.test.pass8, d: inRL ? st.test.pass8 - warm.test.pass8 : null, good: 1, bar: st.test.pass8 },
-      { k: 'Confidently wrong, held-out', v: st.test.confWrong, d: inRL ? st.test.confWrong - warm.test.confWrong : null, good: -1, bar: st.test.confWrong },
-      { k: 'Drift from warm-up (KL)', v: kl, d: null, good: 0 },
+      { k: 'Held-out accuracy', s: 'exam score on unseen pairs', v: st.test.acc, d: inRL ? st.test.acc - warm.test.acc : null, good: 1, bar: st.test.acc },
+      { k: 'Accuracy on RL prompts', s: 'score on the pairs it practised', v: st.rl.acc, d: inRL ? st.rl.acc - warm.rl.acc : null, good: 1, bar: st.rl.acc },
+      { k: 'Held-out entropy (nats)', s: 'how unsure it is (0 = certain)', v: st.test.ent, d: inRL ? st.test.ent - warm.test.ent : null, good: 0 },
+      { k: 'Held-out pass@8', s: 'right at least once in 8 tries', v: st.test.pass8, d: inRL ? st.test.pass8 - warm.test.pass8 : null, good: 1, bar: st.test.pass8 },
+      { k: 'Confidently wrong, held-out', s: 'sure of a wrong answer (over 80%)', v: st.test.confWrong, d: inRL ? st.test.confWrong - warm.test.confWrong : null, good: -1, bar: st.test.confWrong },
+      { k: 'Drift from warm-up (KL)', s: 'how far it has moved since warm-up', v: kl, d: null, good: 0 },
     ];
     $('tiles').innerHTML = T.map(t => {
       const dcls = t.d == null || !t.good ? '' : (t.d * t.good > 0.004 ? 'up' : t.d * t.good < -0.004 ? 'down' : '');
-      return '<div class="tile"><div class="k">' + t.k + '</div><div class="v">' + f2(t.v) + '</div><div class="d ' + dcls + '">' +
+      return '<div class="tile"><div class="k">' + t.k + '</div><div class="s">' + t.s + '</div><div class="v">' + f2(t.v) + '</div><div class="d ' + dcls + '">' +
         (t.d == null ? '&nbsp;' : sign(t.d) + ' vs warm-up') + '</div>' +
         (t.bar != null ? '<div class="bar"><i style="width:' + Math.round(100 * Math.max(0, Math.min(1, t.bar))) + '%"></i></div>' : '<div class="bar"></div>') + '</div>';
     }).join('');
@@ -478,8 +535,8 @@
     drawLive();
   }
   const sleep = () => new Promise(r => setTimeout(r, 0));
-  async function runSeeds(n) {
-    if (busy) return; busy = true; $('b-seeds').disabled = true;
+  async function runSeeds(n, label) {
+    if (busy) return false; busy = true; $('b-seeds').disabled = true;
     try {
       const out = [];
       for (let s = 0; s < n; s++) {
@@ -501,7 +558,8 @@
         }
       }
       const pk = KS.map((_, j) => out.reduce((a, o) => a + o.pk[j], 0) / n);
-      if (addRun({ name: describe(cfg), steps: out[0].H.step.slice(), m, sd, passk: { k: KS.slice(), test: pk }, seeds: n, cfg: Object.assign({}, cfg) })) msg('Saved a ' + n + '-seed run. The bands show one standard deviation.');
+      if (addRun({ name: label || describe(cfg), steps: out[0].H.step.slice(), m, sd, passk: { k: KS.slice(), test: pk }, seeds: n, cfg: Object.assign({}, cfg) })) { msg('Saved a ' + n + '-seed run. The bands show one standard deviation.'); return true; }
+      return false;
     } finally { busy = false; $('b-seeds').disabled = false; }
   }
   function normalizeRun(r, i) {
@@ -550,12 +608,17 @@
   function wirePresets() {
     $('presets').innerHTML = PRESETS.map((p, i) => '<button class="preset" type="button" data-i="' + i + '"><b>' + p.name + '</b><span>' + p.blurb + '</span></button>').join('');
     $('presets').querySelectorAll('.preset').forEach(el => el.onclick = () => {
-      const p = PRESETS[+el.dataset.i];
-      cfg = Object.assign({}, DEF, p.set);
-      for (const c of CTL) writeCtl(c);
-      $('c-reward').value = cfg.reward; $('c-algo').value = cfg.algo;
-      newLab(); enqueue('sft', cfg.sftSteps); enqueue('rl', cfg.rlSteps); presetName = 'Experiment: ' + p.name; updateDerived();
+      const p = applyPreset(+el.dataset.i);
+      enqueue('sft', cfg.sftSteps); enqueue('rl', cfg.rlSteps);
     });
+  }
+  function applyPreset(i) {
+    const p = PRESETS[i];
+    cfg = Object.assign({}, DEF, p.set);
+    for (const c of CTL) writeCtl(c);
+    $('c-reward').value = cfg.reward; $('c-algo').value = cfg.algo;
+    newLab(); presetName = 'Experiment: ' + p.name; updateDerived();
+    return p;
   }
 
   /* ---------------- render + boot ---------------- */
@@ -567,7 +630,7 @@
   }
   function start(data) {
     if (data && data.cfg) Object.assign(cfg, data.cfg);
-    wireControls(); wireRunBar(); wireGrid(); wireRuns(); wirePresets();
+    wireControls(); wireRunBar(); wireGrid(); wireRuns(); wirePresets(); wireIntro();
     newLab(); updateDerived(); drawRuns();
     if (data && Array.isArray(data.saved)) data.saved.forEach(r => { try { addRun(Object.assign(normalizeRun({ name: r.name, steps: r.steps, metrics: r.m, sd: r.sd, passk: r.passk, seeds: r.seeds }, 0), { color: r.color, visible: r.visible })); } catch (e) { /* skip a run that no longer parses */ } });
     runSync();                                   // open on a finished default run, never an empty shell
@@ -575,8 +638,6 @@
     window.addEventListener('resize', () => { dirty = true; });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { dirty = true; });
     new MutationObserver(() => { dirty = true; }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    const hot = window.claude && window.claude.hot;
-    if (hot && hot.snapshot) hot.snapshot(() => ({ cfg, saved: saved.map(r => ({ name: r.name, steps: r.steps, m: r.m, sd: r.sd, passk: r.passk, seeds: r.seeds, color: r.color, visible: r.visible })) }));
     requestAnimationFrame(frame);
     // When a runs.json sits beside the page (for example on GitHub Pages), open with those runs overlaid.
     fetch('runs.json').then(r => (r.ok ? r.text() : null)).then(t => {
@@ -585,6 +646,6 @@
       if (!saved.length) importRuns(t);
     }).catch(() => { /* no runs.json here, which is fine */ });
   }
-  const hot = window.claude && window.claude.hot;
-  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+  // Start with the application's built-in defaults in a standard browser.
+  start({});
 })();
